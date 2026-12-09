@@ -8,6 +8,7 @@ def build_unified_nav(active: str = "dispatch") -> str:
     links = [
         ("dispatch", "Work Dispatch", "/"),
         ("kb", "KB Studio", "/kb"),
+        ("insights", "Metrics, PD & Geo", "/insights"),
         ("sysadmin", "SysadminKit Control Plane", "/sysadmin/dashboard.html"),
         ("wiki", "SysadminKit Wiki", "/sysadmin/index.html"),
     ]

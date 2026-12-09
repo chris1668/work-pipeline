@@ -70,6 +70,7 @@ function classifyTab(tab) {
   if (u.includes("teams.microsoft.com") || u.includes("teams.cloud.microsoft")) return "teams_web";
   if (u.includes("onenote") || t.includes("onenote") || t.includes("day-to-day support")) return "second_brain_onenote";
   if (u.includes("software") || t.includes("approved software") || t.includes("software list")) return "approved_software";
+  if ((u.includes("sharepoint.com") || u.includes("onedrive") || u.includes("officeapps.live.com")) && (t.includes("personal development") || t.includes("pd ") || t.includes("growth") || t.includes("goals"))) return "pd_onedrive";
   return null;
 }
 
@@ -352,6 +353,20 @@ function extractPageSnapshot(tabKind) {
       if (kb_docs.length >= 60) break;
     }
     return { needs_login: false, url, kb_docs };
+  }
+
+
+  if (tabKind === "pd_onedrive") {
+    const clean = bodyText.slice(0, 12000);
+    return {
+      needs_login: false,
+      url,
+      pd_sync: {
+        title: title || "OneDrive / Word PD Document",
+        url,
+        text: clean
+      }
+    };
   }
 
   if (tabKind === "approved_software") {

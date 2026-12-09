@@ -11,6 +11,7 @@ import tempfile
 
 from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
+from modules.work_dispatch import phase_c as pc
 from modules.work_dispatch import server as srv
 from modules.work_kb import studio as kbs
 from modules.work_kb import studio_ui as kbu
@@ -236,7 +237,33 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
         assert st_up["status"] == "published", "Publish workflow status update failed!"
         assert 'id="wp-unified-nav"' in kbu.inject_unified_nav("<html><body>Hi</body></html>", active="sysadmin"), "Unified nav injection failed!"
 
-    print("[SELFTEST PASS] Phase A+B OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
+        # 5. Phase C Metrics, PD Tracker & Android Geofence checks
+        csv_sample = (
+            "Ticket ID,Subject,Agent,Group,Location,Status,Priority\n"
+            "2001,Printer Jam,Alex Tech,Zone A,North High School,Resolved,Medium\n"
+            "2002,Projector Bulb,Peer Tech One,Zone A,Oak Middle School,Closed,High\n"
+            "2003,Audio Issue,Peer Tech Two,Peer Tier 1,Pine Elementary,Open,Low\n"
+        )
+        imp = pc.import_metrics_csv(tmp_prof, csv_sample)
+        assert imp["ok"] and imp["imported_rows"] == 3, "Metrics CSV import failed!"
+        msum = pc.build_metrics_summary(tmp_prof, safe_screen=True)
+        assert msum["me"]["resolved"] >= 1 and msum["all_peer_count"] >= 2, f"Metrics summary mismatch: {msum}"
+        assert all(a["display_name"] != "Peer Tech One" for a in msum["leaderboard"]), "Metrics Safe Screen anonymization failed!"
+
+        g1 = pc.add_pd_goal(tmp_prof, "Automate MDM scripts", "technical", "2027-06-01")["goal"]
+        pc.update_pd_goal(tmp_prof, g1["id"], progress=40, evidence_note="Built automated deployment check")
+        wins = pc.suggest_recent_wins(tmp_prof)
+        assert len(wins) >= 1, "PD recent wins auto-linker returned empty!"
+        assert "Automate MDM scripts" in pc.format_boss_checkin_summary(tmp_prof), "Boss check-in summary failed!"
+
+        gtok = pc.get_or_create_geo_token(tmp_prof)
+        assert pc.verify_geo_token(tmp_prof, gtok) is True and pc.verify_geo_token(tmp_prof, "bad-token") is False, "Geo token auth failed!"
+        gev = pc.handle_geofence_event(tmp_prof, {"_type": "transition", "event": "enter", "desc": "Oak Middle School"})
+        assert gev["action"] == "pinned_current_site" and gev["current_site"] == "Oak Middle School", f"Geofence enter failed: {gev}"
+        gleave = pc.handle_geofence_event(tmp_prof, {"_type": "transition", "event": "leave", "desc": "Oak Middle School"})
+        assert gleave["action"] == "cleared_current_site" and gleave["current_site"] == "", f"Geofence leave failed: {gleave}"
+
+    print("[SELFTEST PASS] Phase A+B+C OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:
@@ -312,6 +339,19 @@ def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib
             print(f"[INFO] Summer Project Mode is currently {'ON' if plan.get('summer_project_mode') else 'OFF'}")
     elif cmd == "setup-local":
         _run_local_override_gui(prof_dir)
+    elif cmd == "geo-token":
+        tok = pc.get_or_create_geo_token(prof_dir)
+        if getattr(args, "show", False):
+            print(tok)
+        else:
+            print(f"[OK] Geofence webhook token ready (length={len(tok)}) at {pc.geo_token_path(prof_dir)}")
+            print("     Run with --show locally when configuring Tasker or OwnTracks.")
+    elif cmd == "metrics":
+        m = pc.build_metrics_summary(prof_dir, safe_screen=True)
+        print(f"[METRICS | {m['zone_team_label']} vs {m['peer_group_label']} | 30d]")
+        print(f"  You: Open={m['me']['open']} Resolved={m['me']['resolved']} HighImpact={m['me']['high_impact']}")
+        print(f"  Zone Peer Avg ({m['zone_peer_count']}): Open={m['zone_avg']['open']} Resolved={m['zone_avg']['resolved']}")
+        print(f"  {m['peer_group_label']} Avg ({m['all_peer_count']}): Open={m['peer_tier_avg']['open']} Resolved={m['peer_tier_avg']['resolved']}")
 
 
 def register_subparser(parser: argparse.ArgumentParser) -> None:
@@ -348,3 +388,7 @@ def register_subparser(parser: argparse.ArgumentParser) -> None:
     p_mode = sub.add_parser("mode", help="View or toggle Summer Project Mode")
     p_mode.add_argument("--summer", choices=["on", "off"], default=None, help="Set Summer Project Mode on or off")
     sub.add_parser("setup-local", help="Configure gitignored local_override.json (planning space, start time, commute)")
+
+    p_geo = sub.add_parser("geo-token", help="Show or initialize local Android geofence webhook token")
+    p_geo.add_argument("--show", action="store_true", help="Print raw token locally for Tasker/OwnTracks setup")
+    sub.add_parser("metrics", help="Print PII-safe 30-day ticket metrics comparison")

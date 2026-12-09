@@ -54,5 +54,18 @@
     "workday_start_time": "07:00",
     "default_commute_minutes": 15,
     "planning_space_label": "Planning Space / Tech Office"
+  },
+  "metrics": {
+    "peer_group_label": "Peer Tier 1",
+    "zone_team_label": "Zone A",
+    "zone_teammates": [],
+    "peer_group_matches": [
+      "zone a",
+      "tier 1",
+      "field"
+    ]
+  },
+  "geofence": {
+    "default_radius_m": 250
   }
 }

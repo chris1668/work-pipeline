@@ -491,6 +491,11 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
     counts = {"tickets": 0, "comms": 0, "meetings": 0, "alerts": 0, "kb_docs": 0, "teams_skipped": 0}
 
     if "tickets" in payload and isinstance(payload["tickets"], list):
+        try:
+            from modules.work_dispatch import phase_c as _pc
+            _pc.record_metrics_tickets(profile_dir, payload["tickets"], zone_cfg=zone_cfg, source_tag=tab_id)
+        except Exception:
+            pass
         by_id = {str(t.get("id")): t for t in st.get("tickets", []) if t.get("id")}
         for raw in payload["tickets"]:
             tid = str(raw.get("id") or "").strip()
@@ -607,6 +612,14 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
                 tags=doc.get("tags") or [],
             )
             counts["kb_docs"] += 1
+
+    if "pd_sync" in payload and isinstance(payload["pd_sync"], dict):
+        try:
+            from modules.work_dispatch import phase_c as _pc
+            _pc.ingest_pd_tab(profile_dir, payload["pd_sync"])
+            counts["pd_docs"] = 1
+        except Exception:
+            pass
 
     st["tabs_health"][tab_id]["item_count"] = sum(v for k, v in counts.items() if k != "teams_skipped")
     save_state(profile_dir, st)

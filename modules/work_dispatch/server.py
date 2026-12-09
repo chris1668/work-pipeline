@@ -14,6 +14,8 @@ from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
 from modules.work_kb import studio as kbs
 from modules.work_kb import studio_ui as kbu
+from modules.work_dispatch import phase_c as pc
+from modules.work_dispatch import phase_c_ui as pcu
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -477,6 +479,18 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self.end_headers()
                 self.wfile.write(raw)
                 return
+            if route in ("/insights", "/insights/", "/metrics", "/pd"):
+                raw = pcu.INSIGHTS_HTML.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if route == "/api/insights/overview":
+                safe = (qs.get("safe") or ["1"])[0] != "0"
+                self._send_json(200, pc.build_insights_overview(profile_dir, safe_screen=safe))
+                return
             if route in ("/kb", "/kb/"):
                 raw = kbu.KB_STUDIO_HTML.encode("utf-8")
                 self.send_response(200)
@@ -552,9 +566,12 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
             self._send_json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:
+            parsed_post = urllib.parse.urlsplit(self.path)
+            post_route = parsed_post.path
+            post_qs = urllib.parse.parse_qs(parsed_post.query)
             # Extension / external origin calls to /api/ingest require the local token
             origin = self.headers.get("Origin", "")
-            if self.path == "/api/ingest" and origin.startswith("chrome-extension://"):
+            if post_route == "/api/ingest" and origin.startswith("chrome-extension://"):
                 if self.headers.get("X-Dispatch-Token", "") != token:
                     self._send_json(403, {"error": "Invalid X-Dispatch-Token"})
                     return
@@ -610,7 +627,48 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, kbs.queue_refresh_idea(profile_dir, str(body.get("doc_id", ""))))
             elif self.path == "/api/kb-studio/sync-drive":
                 self._send_json(200, kbs.trigger_drive_sync(profile_dir))
-            elif self.path == "/api/clear":
+            elif post_route == "/api/metrics/import-csv":
+                self._send_json(200, pc.import_metrics_csv(profile_dir, str(body.get("csv_text", ""))))
+            elif post_route == "/api/pd/goal/add":
+                try:
+                    self._send_json(200, pc.add_pd_goal(
+                        profile_dir,
+                        str(body.get("title", "")),
+                        str(body.get("category", "technical")),
+                        str(body.get("target_date", "")),
+                        str(body.get("description", "")),
+                    ))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif post_route == "/api/pd/goal/update":
+                try:
+                    self._send_json(200, pc.update_pd_goal(
+                        profile_dir,
+                        int(body.get("goal_id", 0)),
+                        body.get("progress"),
+                        body.get("status"),
+                        body.get("evidence_note"),
+                        str(body.get("evidence_source", "manual")),
+                    ))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif post_route == "/api/pd/goal/delete":
+                self._send_json(200, pc.delete_pd_goal(profile_dir, int(body.get("goal_id", 0))))
+            elif post_route == "/api/pd/import-docx":
+                try:
+                    self._send_json(200, pc.import_pd_docx_bytes(profile_dir, str(body.get("filename", "")), str(body.get("data_b64", ""))))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif post_route == "/api/location/geofence":
+                supplied = self.headers.get("X-Geo-Token", "") or (post_qs.get("token") or [""])[0]
+                auth_hdr = self.headers.get("Authorization", "")
+                if not pc.verify_geo_token(profile_dir, supplied, auth_hdr):
+                    self._send_json(403, {"ok": False, "error": "Invalid or missing X-Geo-Token"})
+                    return
+                self._send_json(200, pc.handle_geofence_event(profile_dir, body))
+            elif post_route == "/api/location/simulate":
+                self._send_json(200, pc.handle_geofence_event(profile_dir, body))
+            elif post_route == "/api/clear":
                 eng.clear_daily_session(profile_dir)
                 self._send_json(200, {"ok": True})
             else:
