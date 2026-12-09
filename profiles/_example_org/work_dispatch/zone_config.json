@@ -1,7 +1,11 @@
-﻿{
+{
   "zone_name": "Zone A",
-  "freshservice_group_matches": ["Zone A"],
-  "assigned_tech_names": ["Alex Tech"],
+  "freshservice_group_matches": [
+    "Zone A"
+  ],
+  "assigned_tech_names": [
+    "Alex Tech"
+  ],
   "teammates": [],
   "stale_waiting_days": 3,
   "auto_wipe_hour_local": 19,
@@ -13,5 +17,42 @@
     }
   },
   "gear_rules": {},
-  "watched_tabs": {}
+  "watched_tabs": {},
+  "priority_sites": [
+    "North High School"
+  ],
+  "chromebook_stale_days": 5,
+  "chromebook_deprioritize_enabled": true,
+  "outlook_dedupe_enabled": true,
+  "summer_project_mode": false,
+  "teams_filter": {
+    "enabled": true,
+    "allow_dms": true,
+    "allow_pinned": true,
+    "allowed_channels": [
+      "support",
+      "general",
+      "zone a",
+      "field"
+    ],
+    "summer_project_channels": [
+      "summer",
+      "project",
+      "refresh",
+      "deployment",
+      "reimage",
+      "inventory",
+      "cart"
+    ],
+    "muted_channels": [
+      "watercooler",
+      "random",
+      "social"
+    ]
+  },
+  "morning_brief": {
+    "workday_start_time": "07:00",
+    "default_commute_minutes": 15,
+    "planning_space_label": "Planning Space / Tech Office"
+  }
 }

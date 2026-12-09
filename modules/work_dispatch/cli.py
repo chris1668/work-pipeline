@@ -3,13 +3,86 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import importlib.util
 import json
+import os
 import pathlib
 import tempfile
 
 from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
 from modules.work_dispatch import server as srv
+
+
+def _send_signal_brief(text: str) -> bool:
+    sp = pathlib.Path(os.environ.get("LOCALAPPDATA") or (pathlib.Path.home() / "AppData" / "Local")) / "hermes" / "scripts" / "signal_ping.py"
+    if not sp.exists():
+        print(f"[SIGNAL-SKIP] signal_ping.py not found at {sp}")
+        return False
+    spec = importlib.util.spec_from_file_location("hermes_signal_ping", str(sp))
+    if not spec or not spec.loader:
+        return False
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.send_ping(text)
+    return True
+
+
+def _run_local_override_gui(profile_dir: pathlib.Path) -> None:
+    import tkinter as tk
+    from tkinter import messagebox
+
+    cur = eng.load_local_override(profile_dir)
+    root = tk.Tk()
+    root.title("Work Dispatch — Local Personal Settings (Gitignored)")
+    root.geometry("540x280")
+    root.resizable(False, False)
+    root.attributes("-topmost", True)
+
+    frame = tk.Frame(root, padx=16, pady=14)
+    frame.pack(fill="both", expand=True)
+
+    tk.Label(frame, text="Saved strictly locally to local_override.json (never committed to Git or sent over Signal).", fg="#1D4ED8", anchor="w").pack(fill="x", pady=(0, 10))
+
+    tk.Label(frame, text="1. Quiet-Morning Planning Space Label (e.g. Tech Office / Home Base):", anchor="w").pack(fill="x")
+    e_space = tk.Entry(frame, font=("Segoe UI", 10), fg="black", bg="white")
+    e_space.insert(0, str(cur.get("planning_space_label") or "Planning Space / Tech Office"))
+    e_space.pack(fill="x", pady=(2, 10), ipady=3)
+
+    row2 = tk.Frame(frame)
+    row2.pack(fill="x", pady=(0, 10))
+    f_start = tk.Frame(row2)
+    f_start.pack(side="left", fill="x", expand=True, padx=(0, 8))
+    tk.Label(f_start, text="2. Workday Start (HH:MM, 24h):", anchor="w").pack(fill="x")
+    e_start = tk.Entry(f_start, font=("Segoe UI", 10), fg="black", bg="white")
+    e_start.insert(0, str(cur.get("workday_start_time") or "07:00"))
+    e_start.pack(fill="x", pady=(2, 0), ipady=3)
+
+    f_comm = tk.Frame(row2)
+    f_comm.pack(side="left", fill="x", expand=True)
+    tk.Label(f_comm, text="3. Default Commute Minutes:", anchor="w").pack(fill="x")
+    e_comm = tk.Entry(f_comm, font=("Segoe UI", 10), fg="black", bg="white")
+    e_comm.insert(0, str(cur.get("commute_minutes") or 15))
+    e_comm.pack(fill="x", pady=(2, 0), ipady=3)
+
+    def on_save():
+        try:
+            comm = max(0, int(e_comm.get().strip()))
+        except ValueError:
+            messagebox.showwarning("Invalid Commute", "Commute minutes must be a whole number.")
+            return
+        cur["planning_space_label"] = e_space.get().strip() or "Planning Space / Tech Office"
+        cur["workday_start_time"] = e_start.get().strip() or "07:00"
+        cur["commute_minutes"] = comm
+        out_p = eng.save_local_override(profile_dir, cur)
+        messagebox.showinfo("Saved", f"Saved local settings to:\n{out_p}")
+        root.destroy()
+
+    btns = tk.Frame(frame)
+    btns.pack(fill="x", pady=(10, 0))
+    tk.Button(btns, text="Cancel", width=10, command=root.destroy).pack(side="right")
+    tk.Button(btns, text="Save Local Settings", width=20, command=on_save, bg="#2563EB", fg="white").pack(side="right", padx=(0, 8))
+    root.mainloop()
 
 
 def _run_selftest(profile_dir: pathlib.Path) -> None:
@@ -33,12 +106,31 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
                 "freshservice_group_matches": ["zone a"],
                 "assigned_tech_names": ["Alex Tech"],
                 "teammates": [],
+                "priority_sites": ["North High School"],
                 "stale_waiting_days": 3,
+                "chromebook_stale_days": 5,
+                "chromebook_deprioritize_enabled": True,
+                "outlook_dedupe_enabled": True,
+                "summer_project_mode": False,
+                "teams_filter": {
+                    "enabled": True,
+                    "allow_dms": True,
+                    "allow_pinned": True,
+                    "allowed_channels": ["support", "general", "zone a"],
+                    "summer_project_channels": ["summer", "refresh", "project"],
+                    "muted_channels": ["watercooler", "random"],
+                },
+                "morning_brief": {
+                    "workday_start_time": "07:00",
+                    "default_commute_minutes": 15,
+                    "planning_space_label": "Tech Office",
+                },
                 "auto_wipe_hour_local": 19,
                 "dashboard_url": "http://127.0.0.1:8788",
                 "sites": {
                     "North High School": {"aliases": ["north high"], "address": "100 Example Ave, Example City, OR", "cluster_order": 1},
                     "Oak Middle School": {"aliases": ["oak middle"], "address": "200 Oak Rd, Example City, OR", "cluster_order": 2},
+                    "Pine Elementary": {"aliases": ["pine elementary"], "address": "300 Pine St, Example City, OR", "cluster_order": 3},
                 },
                 "gear_rules": [],
                 "watched_tabs": [],
@@ -46,7 +138,7 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
             encoding="utf-8",
         )
 
-        # 1. Test Knowledge Mirror + Audience Firewall
+        # 1. Knowledge Mirror + Audience Firewall
         km.upsert_doc(tmp_prof, "freshservice_internal", "kb-int-1", "Jamf Connect Local Recovery", "Use sudo sysadminctl and local admin reset.", url="https://kb.example.org/int/1", review_due="2026-12-10")
         km.upsert_doc(tmp_prof, "freshservice_external", "kb-ext-1", "Classroom Miracast Quick Guide", "Reconnect ScreenBeam receiver via Windows+K.", url="https://kb.example.org/ext/1")
         km.upsert_doc(tmp_prof, "second_brain_onenote", "2b-1", "North High AV & IDF Notes", "Room 210 projector uses HDMI-2 input.")
@@ -55,29 +147,75 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
         assert all(r["source_type"] != "freshservice_internal" for r in staff_hits), "Audience firewall leak!"
         assert len(km.list_renewals(tmp_prof, days_ahead=30)) == 1, "Renewal tracker failed!"
 
-        # 2. Test Zone Filtering + P0 Impact Scoring + Route + Safe Screen Scrub
+        # 2. Zone Filtering + P0 Impact + Chromebook Deprioritization + Outlook Dedupe + Teams Filter
         eng.ingest_payload(tmp_prof, {
             "tab_id": "freshservice_tickets",
             "tickets": [
                 {"id": "1001", "group": "Zone A", "assignee": "Alex Tech", "site": "North High School", "subject": "Projector Miracast not working in Room 104", "snippet": "Teacher jdoe@demo-org.edu cannot cast during class.", "priority": "Low", "status": "Open", "url": "https://org.freshservice.com/a/tickets/1001"},
                 {"id": "1002", "group": "Zone A", "assignee": "Unassigned", "site": "Oak Middle School", "subject": "Waiting on user - PaperCut printer", "snippet": "Followed up 4 days ago", "priority": "Low", "status": "Pending - Waiting on User", "days_waiting": 4, "url": "https://org.freshservice.com/a/tickets/1002"},
+                {"id": "1003", "group": "Zone A", "assignee": "Alex Tech", "site": "Pine Elementary", "subject": "Student Chromebook cracked screen", "snippet": "Won't boot cleanly", "priority": "Medium", "status": "Open", "days_waiting": 1, "url": "https://org.freshservice.com/a/tickets/1003"},
+                {"id": "1004", "group": "Zone A", "assignee": "Alex Tech", "site": "Oak Middle School", "subject": "Chromebook repair - out of loaner devices", "snippet": "Zero spares left for Room 202", "priority": "Low", "status": "Open", "days_waiting": 0, "url": "https://org.freshservice.com/a/tickets/1004"},
+                {"id": "1005", "group": "Zone A", "assignee": "Alex Tech", "site": "Pine Elementary", "subject": "Chromebook missing keyboard key", "snippet": "Waiting in repair bin", "priority": "Low", "status": "Open", "days_waiting": 6, "url": "https://org.freshservice.com/a/tickets/1005"},
                 {"id": "9999", "group": "Zone B", "assignee": "Other Tech", "site": "West High School", "subject": "Unrelated zone ticket", "snippet": "Should be filtered out"},
             ],
         })
+        eng.ingest_payload(tmp_prof, {
+            "tab_id": "outlook_web",
+            "comms_tasks": [
+                {"id": "mail-fs-1", "source": "outlook", "title": "Re: [Ticket #1001] Projector Miracast not working", "snippet": "Freshservice: Requester replied with prep period 2nd hour"},
+                {"id": "mail-real-1", "source": "outlook", "title": "Principal Check-in Schedule", "snippet": "Can we meet Thursday morning?"},
+            ],
+        })
+        eng.ingest_payload(tmp_prof, {
+            "tab_id": "teams_web",
+            "comms_tasks": [
+                {"id": "tm-support", "source": "teams", "channel_name": "Support", "title": "Support: Wi-Fi AP question", "snippet": "Need assist", "is_pinned": False, "is_dm": False},
+                {"id": "tm-pinned", "source": "teams", "channel_name": "Pinned Crew", "title": "Pinned Crew: Coverage swap", "snippet": "Covering afternoon", "is_pinned": True, "is_dm": False},
+                {"id": "tm-dm", "source": "teams", "channel_name": "Sam Coordinator", "title": "Sam Coordinator: Quick DM", "snippet": "Call me", "is_pinned": False, "is_dm": True},
+                {"id": "tm-noise", "source": "teams", "channel_name": "Watercooler", "title": "Watercooler: Lunch poll", "snippet": "Tacos", "is_pinned": False, "is_dm": False},
+                {"id": "tm-summer", "source": "teams", "channel_name": "Summer Refresh", "title": "Summer Refresh: Lab cart list", "snippet": "Ready to image", "is_pinned": False, "is_dm": False},
+            ],
+        })
+
         plan = eng.build_daily_plan(tmp_prof, safe_screen=True)
-        assert len(plan["site_cards"]) == 2, f"Expected 2 Zone A sites, got {len(plan['site_cards'])}"
+        assert len(plan["site_cards"]) == 3, f"Expected 3 Zone A sites, got {len(plan['site_cards'])}"
         assert plan["site_cards"][0]["site"] == "North High School", "P0 site should route first!"
         assert plan["site_cards"][0]["p0_count"] == 1, "Miracast classroom display down must elevate to P0!"
         assert "jdoe@demo-org.edu" not in plan["site_cards"][0]["tickets"][0]["snippet_display"], "Safe Screen scrub failed!"
         assert len(plan["ready_to_close"]) == 1, "Stale waiting ticket should flag ready-to-close!"
         assert "google.com/maps/dir" in plan["google_maps_url"], "Multi-stop Google Maps URL missing!"
 
-        # 3. Test Checkbox Toggle
+        # Phase A assertions
+        by_tid = {t["id"]: t for c in plan["site_cards"] for t in c["tickets"]}
+        assert by_tid["1003"]["deprioritized"] is True and by_tid["1003"]["impact_tier"] == "P3", "Fresh Chromebook repair must deprioritize to P3!"
+        assert by_tid["1004"]["deprioritized"] is False and by_tid["1004"]["impact_tier"] in ("P0", "P1"), "Out-of-devices Chromebook ticket must escalate!"
+        assert by_tid["1005"]["deprioritized"] is False and by_tid["1005"]["impact_tier"] == "P2", "Stale Chromebook repair (>=5d) must NOT deprioritize!"
+
+        assert plan["phase_a_stats"]["outlook_deduped"] == 1, "Outlook Freshservice email failed to deduplicate!"
+        assert by_tid["1001"]["outlook_reply_ping"] is True, "Outlook reply badge should attach to Ticket #1001!"
+        comm_ids = {c["id"] for c in plan["comms_tasks"]}
+        assert "mail-fs-1" not in comm_ids and "mail-real-1" in comm_ids, "Outlook dedupe filtering mismatch!"
+        assert {"tm-support", "tm-pinned", "tm-dm"}.issubset(comm_ids), "Allowed Teams channels/pinned/DM should pass!"
+        assert "tm-noise" not in comm_ids and "tm-summer" not in comm_ids, "Noise & Summer channel should be filtered when Summer Mode is OFF!"
+
+        # Toggle Summer Project Mode ON and confirm Summer channel appears
+        eng.set_summer_project_mode(tmp_prof, True)
+        plan_sum = eng.build_daily_plan(tmp_prof, safe_screen=True)
+        assert "tm-summer" in {c["id"] for c in plan_sum["comms_tasks"]}, "Summer Project channel must appear when Summer Mode is ON!"
+        eng.set_summer_project_mode(tmp_prof, False)
+
+        # Morning Brief assertions
+        mb = plan["morning_brief"]
+        assert mb["first_stop"] == "North High School" and mb["suggested_leave_time"] == "6:45 AM", f"Unexpected morning brief: {mb}"
+        brief_txt = eng.format_morning_brief_text(mb)
+        assert "[6:00 AM START-OF-DAY BRIEF" in brief_txt
+
+        # 3. Checkbox Toggle
         eng.toggle_checked(tmp_prof, "ticket:1001", True)
         plan2 = eng.build_daily_plan(tmp_prof, safe_screen=True)
-        assert plan2["site_cards"][0]["site"] == "Oak Middle School", "Completed site should drop behind remaining open site!"
+        assert plan2["site_cards"][0]["site"] == "Oak Middle School", "Completed site should drop behind remaining open high-impact site!"
 
-    print("[SELFTEST PASS] Local KB Mirror (FTS5 + Audience Firewall), Zone A Zone Filter, P0 Impact Scoring, Route Maps, Safe-Screen Scrub & Checkboxes all OK.")
+    print("[SELFTEST PASS] Phase A OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:
@@ -135,6 +273,24 @@ def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib
     elif cmd == "token":
         tok = srv.get_or_create_token(prof_dir)
         print(f"[OK] Local extension token ready (length={len(tok)}) at {eng.dispatch_dir(prof_dir) / '.dispatch_token'}")
+    elif cmd == "morning-brief":
+        brief = eng.build_morning_brief(prof_dir)
+        txt = eng.format_morning_brief_text(brief)
+        print(txt)
+        if getattr(args, "export_drive", False):
+            paths = eng.export_scrubbed_gameplan_md(prof_dir)
+            print("[OK] Exported Drive gameplan: " + ", ".join(paths))
+        if getattr(args, "send_signal", False):
+            _send_signal_brief(txt)
+    elif cmd == "mode":
+        if getattr(args, "summer", None) in ("on", "off"):
+            res = eng.set_summer_project_mode(prof_dir, args.summer == "on")
+            print(f"[OK] Summer Project Mode -> {'ON' if res['summer_project_mode'] else 'OFF'}")
+        else:
+            plan = eng.build_daily_plan(prof_dir, safe_screen=True)
+            print(f"[INFO] Summer Project Mode is currently {'ON' if plan.get('summer_project_mode') else 'OFF'}")
+    elif cmd == "setup-local":
+        _run_local_override_gui(prof_dir)
 
 
 def register_subparser(parser: argparse.ArgumentParser) -> None:
@@ -164,3 +320,10 @@ def register_subparser(parser: argparse.ArgumentParser) -> None:
     p_kr.add_argument("doc_id")
     sub.add_parser("token", help="Ensure local Chrome extension auth token exists")
     parser.set_defaults(wd_func=dispatch_command)
+
+    p_mb = sub.add_parser("morning-brief", help="Generate PII-scrubbed 6:00 AM start-of-day route & departure brief")
+    p_mb.add_argument("--send-signal", action="store_true", help="Deliver brief via local Signal bridge")
+    p_mb.add_argument("--export-drive", action="store_true", help="Also refresh scrubbed Drive gameplan Markdown")
+    p_mode = sub.add_parser("mode", help="View or toggle Summer Project Mode")
+    p_mode.add_argument("--summer", choices=["on", "off"], default=None, help="Set Summer Project Mode on or off")
+    sub.add_parser("setup-local", help="Configure gitignored local_override.json (planning space, start time, commute)")

@@ -75,6 +75,7 @@ pre.box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padd
   </div>
   <div class="row">
     <button class="btn" id="safe-btn" onclick="toggleSafe()">Safe Screen: ON</button>
+    <button class="btn" id="summer-btn" onclick="toggleSummerMode()">Summer Mode: OFF</button>
     <a class="btn primary" id="maps-link" href="#" target="_blank" style="display:none">Open Route in Maps</a>
     <button class="btn" onclick="loadState()">Refresh</button>
   </div>
@@ -91,6 +92,7 @@ pre.box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padd
 
 <main>
   <section id="pane-route" class="pane active">
+    <div class="card" id="morning-brief-card" style="border-left:3px solid #38bdf8"><div><strong>6:00 AM Start-of-Day Brief:</strong> <span id="morning-brief-summary" class="muted">Loading...</span></div><div id="phase-a-pills" class="pill-list" style="margin-top:6px"></div></div>
     <div class="card" id="meetings-card"><strong>Today's Meetings:</strong> <span id="meetings-list" class="muted">None synced</span></div>
     <div class="card" id="route-adhoc-card" style="display:none"><strong>Open Team / Coordinator Tasks (Teams &amp; Outlook):</strong><div id="route-adhoc-list"></div></div>
     <div id="site-cards"></div>
@@ -356,6 +358,61 @@ async function loadState(){
 }
 loadState();
 </script>
+
+<script>
+async function refreshPhaseA() {
+  try {
+    const r = await fetch('/api/state' + (typeof safeScreen !== 'undefined' && !safeScreen ? '?safe=0' : ''));
+    const d = await r.json();
+    const sbtn = document.getElementById('summer-btn');
+    if (sbtn) {
+      const on = !!d.summer_project_mode;
+      sbtn.textContent = 'Summer Mode: ' + (on ? 'ON' : 'OFF');
+      sbtn.style.borderColor = on ? '#f59e0b' : '';
+      sbtn.style.color = on ? '#fbbf24' : '';
+    }
+    const mb = d.morning_brief || {};
+    const mEl = document.getElementById('morning-brief-summary');
+    if (mEl && mb.first_stop) {
+      mEl.textContent = `Leave by ${mb.suggested_leave_time} -> ${mb.first_stop} (target ${mb.target_arrival_time}) — ${mb.decision_reason}`;
+      mEl.className = '';
+    }
+    const pEl = document.getElementById('phase-a-pills');
+    const st = d.phase_a_stats || {};
+    if (pEl) {
+      pEl.innerHTML = [
+        `<span class="pill">Outlook Ticket Emails Deduped: ${st.outlook_deduped || 0}</span>`,
+        `<span class="pill">Teams Noise Filtered: ${st.teams_filtered || 0}</span>`,
+        `<span class="pill">Chromebook Batch Deprioritized: ${st.chromebook_deprioritized || 0}</span>`
+      ].join('');
+    }
+  } catch (e) {}
+}
+async function toggleSummerMode() {
+  const sbtn = document.getElementById('summer-btn');
+  const nextOn = !(sbtn && sbtn.textContent.includes('ON'));
+  await fetch('/api/mode', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({summer_project_mode: nextOn})
+  });
+  if (typeof loadState === 'function') await loadState();
+  await refreshPhaseA();
+}
+(function hookPhaseA() {
+  if (typeof window.loadState === 'function' && !window.__phaseAHooked) {
+    window.__phaseAHooked = true;
+    const orig = window.loadState;
+    window.loadState = async function(...args) {
+      const res = await orig.apply(this, args);
+      await refreshPhaseA();
+      return res;
+    };
+  }
+  setTimeout(refreshPhaseA, 350);
+})();
+</script>
+
 </body>
 </html>
 '''
@@ -416,6 +473,10 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 safe = "safe=0" not in self.path
                 self._send_json(200, eng.build_daily_plan(profile_dir, safe_screen=safe))
                 return
+            if self.path == "/api/morning-brief":
+                brief = eng.build_morning_brief(profile_dir)
+                self._send_json(200, {"ok": True, "brief": brief, "text": eng.format_morning_brief_text(brief)})
+                return
             if self.path == "/api/health":
                 self._send_json(200, {"ok": True, "host": host, "port": port})
                 return
@@ -442,6 +503,8 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, eng.review_renewal_local(profile_dir, str(body.get("doc_id", ""))))
             elif self.path == "/api/export-drive":
                 self._send_json(200, {"ok": True, "paths": eng.export_scrubbed_gameplan_md(profile_dir)})
+            elif self.path == "/api/mode":
+                self._send_json(200, eng.set_summer_project_mode(profile_dir, bool(body.get("summer_project_mode", False))))
             elif self.path == "/api/clear":
                 eng.clear_daily_session(profile_dir)
                 self._send_json(200, {"ok": True})

@@ -176,25 +176,36 @@ function extractPageSnapshot(tabKind) {
 
   if (tabKind === "teams_web") {
     const comms_tasks = [];
-    // 1) Still catch unread chats from the left sidebar
+    // 1) Catch unread chats/channels from left sidebar with pinned / DM / channel metadata
     const items = Array.from(document.querySelectorAll("[data-tid*='chat-list-item'], [role='treeitem'], [role='listitem']"));
     let idx = 0;
     for (const el of items) {
-      const txt = (el.innerText || "").replace(/\s+/g, " ").trim();
+      const rawLines = (el.innerText || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const txt = rawLines.join(" ").replace(/\s+/g, " ").trim();
       if (!txt || txt.length < 4) continue;
       const aria = (el.getAttribute("aria-label") || "").toLowerCase();
       const isUnread = aria.includes("unread") || !!el.querySelector("[data-tid*='unread'], .fui-Badge");
       if (!isUnread) continue;
+      const secEl = el.closest("[data-tid*='pinned'], [aria-label*='Pinned' i], [aria-label*='Chat' i], [aria-label*='Teams' i]");
+      const secAria = ((secEl && (secEl.getAttribute("aria-label") || secEl.getAttribute("data-tid"))) || "").toLowerCase();
+      const isPinned = secAria.includes("pinned") || aria.includes("pinned");
+      const isChannelNode = (el.getAttribute("role") === "treeitem" && !secAria.includes("chat")) || aria.includes("channel");
+      const isDm = !isChannelNode && (url.includes("/chat") || secAria.includes("chat") || aria.includes("chat") || (el.getAttribute("data-tid") || "").includes("chat-list-item"));
+      const channelName = (rawLines[0] || txt).slice(0, 80);
       idx += 1;
       comms_tasks.push({
         id: `teams-unread-${idx}-${txt.slice(0, 20).replace(/[^a-z0-9]/gi, "")}`,
         source: "teams",
+        channel_name: channelName,
+        is_pinned: isPinned,
+        is_dm: isDm,
+        chat_kind: isPinned ? "pinned" : (isDm ? "dm" : "channel"),
         title: txt.slice(0, 110),
         snippet: txt.slice(0, 240),
         url,
         urgency: "P1"
       });
-      if (comms_tasks.length >= 10) break;
+      if (comms_tasks.length >= 14) break;
     }
 
     // 2) Capture the currently open Teams chat/channel thread (even after read/replied/reacted)
@@ -270,6 +281,9 @@ function extractPageSnapshot(tabKind) {
       comms_tasks,
       teams_thread: {
         chat_title: chatTitle,
+        is_dm: url.includes("/chat") || !document.querySelector("[data-tid='channel-header-title']"),
+        is_pinned: !!document.querySelector("[data-tid*='pinned'] [aria-selected='true'], [aria-label*='Pinned' i] [aria-selected='true']"),
+        chat_kind: document.querySelector("[data-tid='channel-header-title']") ? "channel" : "dm",
         url,
         messages: messages.slice(-25),
         fallback_text: fallbackText
@@ -289,11 +303,16 @@ function extractPageSnapshot(tabKind) {
       const txt = (el.innerText || aria).replace(/\s+/g, " ").trim();
       if (!txt) continue;
       idx += 1;
+      const fullMailTxt = (aria && aria.length > txt.length ? aria : txt).replace(/\s+/g, " ").trim();
+      const tMatch = fullMailTxt.match(/(?:\b(?:INC|SR|REQ|TCK)[-\s]?(\d{3,8})\b|\bticket\s*#?\s*(\d{3,8})\b|#(\d{4,8})\b)/i);
+      const ticketRef = tMatch ? (tMatch[1] || tMatch[2] || tMatch[3] || "") : "";
       comms_tasks.push({
         id: `mail-${idx}-${txt.slice(0, 24).replace(/[^a-z0-9]/gi, "")}`,
         source: "outlook",
-        title: txt.slice(0, 110),
-        snippet: txt.slice(0, 220),
+        title: fullMailTxt.slice(0, 120),
+        snippet: fullMailTxt.slice(0, 260),
+        ticket_ref: ticketRef,
+        is_ticket_email: Boolean(ticketRef || /freshservice|ticket\s*#|service\s+request/i.test(fullMailTxt)),
         url,
         urgency: "P1"
       });

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
 import pathlib
 import re
 import urllib.parse
@@ -34,6 +35,34 @@ P3_RULES = [
 ]
 
 
+# Phase A patterns (generic, zero org-specific strings)
+TICKET_ID_RE = re.compile(
+    r"(?:/tickets/(\d{3,8})\b|\b(?:INC|SR|REQ|TCK)[-\s]?(\d{3,8})\b|\bticket\s*#?\s*(\d{3,8})\b|#(\d{4,8})\b)",
+    re.I,
+)
+FRESHSERVICE_MAIL_RE = re.compile(
+    r"\b(freshservice|ticket\s*#|service\s+request|new\s+ticket|ticket\s+assigned|ticket\s+updated|requester\s+replied|agent\s+replied|helpdesk|support\s+portal)\b",
+    re.I,
+)
+REQUESTER_REPLY_RE = re.compile(
+    r"\b(replied|responded|commented|new\s+reply|customer\s+replied|requester\s+replied|prep\s+period|available\s+at)\b",
+    re.I,
+)
+CHROMEBOOK_RE = re.compile(r"\b(chromebook|chrome\s*book|student\s+cb|cb\s+repair|loaner\s+cb)\b", re.I)
+CHROMEBOOK_SYMPTOM_RE = re.compile(
+    r"\b(repair|screen|cracked|broken|shattered|key(?:board)?|hinge|touchpad|trackpad|charge|charging|charger|battery|powerwash|usb-?c|headphone\s+jack|camera|mic|won'?t\s+turn\s+on|won'?t\s+boot|dead|damage|damaged|swap|loaner)\b",
+    re.I,
+)
+CHROMEBOOK_ESCALATE_RE = re.compile(
+    r"\b(out\s+of\s+(?:devices?|chromebooks?|loaners?|spares?)|no\s+(?:more\s+)?(?:devices?|chromebooks?|loaners?|spares?)|zero\s+(?:loaners?|spares?)|cart\s+(?:down|empty|broken|not\s+charging|power)|whole\s+class|entire\s+class|multiple\s+students|testing\s+(?:blocked|today|now)|state\s+test|sbac|elpa|teacher|staff|front\s+office|nurse|principal|projector|miracast|display)\b",
+    re.I,
+)
+SUMMER_PROJECT_RE = re.compile(
+    r"\b(summer|refresh|deployment|reimage|re-image|lab\s+setup|cart\s+prep|inventory|lifecycle|new\s+staff\s+setup|projector\s+install|classroom\s+move|imaging)\b",
+    re.I,
+)
+
+
 def dispatch_dir(profile_dir: pathlib.Path) -> pathlib.Path:
     d = profile_dir / "work_dispatch"
     d.mkdir(parents=True, exist_ok=True)
@@ -43,6 +72,41 @@ def dispatch_dir(profile_dir: pathlib.Path) -> pathlib.Path:
 def load_zone_config(profile_dir: pathlib.Path) -> dict[str, Any]:
     p = dispatch_dir(profile_dir) / "zone_config.json"
     return json.loads(p.read_text(encoding="utf-8-sig")) if p.exists() else {}
+
+
+def local_override_path(profile_dir: pathlib.Path) -> pathlib.Path:
+    return dispatch_dir(profile_dir) / "local_override.json"
+
+
+def load_local_override(profile_dir: pathlib.Path) -> dict[str, Any]:
+    p = local_override_path(profile_dir)
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return {}
+
+
+def save_local_override(profile_dir: pathlib.Path, data: dict[str, Any]) -> pathlib.Path:
+    p = local_override_path(profile_dir)
+    p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return p
+
+
+def is_summer_project_mode(state: dict[str, Any], zone_cfg: dict[str, Any], local_ov: dict[str, Any] | None = None) -> bool:
+    if state.get("summer_project_mode") is not None:
+        return bool(state.get("summer_project_mode"))
+    if local_ov and local_ov.get("summer_project_mode") is not None:
+        return bool(local_ov.get("summer_project_mode"))
+    return bool(zone_cfg.get("summer_project_mode", False))
+
+
+def set_summer_project_mode(profile_dir: pathlib.Path, enabled: bool) -> dict[str, Any]:
+    st = load_state(profile_dir)
+    st["summer_project_mode"] = bool(enabled)
+    save_state(profile_dir, st)
+    return {"ok": True, "summer_project_mode": bool(enabled)}
 
 
 def load_org_config(profile_dir: pathlib.Path) -> dict[str, Any]:
@@ -60,6 +124,7 @@ def _default_state() -> dict[str, Any]:
         "updated_at": "",
         "current_site": "",
         "safe_screen": True,
+        "summer_project_mode": None,
         "tickets": [],
         "comms_tasks": [],
         "meetings": [],
@@ -139,27 +204,116 @@ def is_assigned_to_me(ticket: dict[str, Any], zone_cfg: dict[str, Any]) -> bool:
     return any(me.lower() in assignee for me in zone_cfg.get("assigned_tech_names", []))
 
 
-def score_ticket_impact(ticket: dict[str, Any], zone_cfg: dict[str, Any]) -> dict[str, Any]:
+def extract_ticket_ref(text: str) -> str:
+    if not text:
+        return ""
+    m = TICKET_ID_RE.search(text)
+    if not m:
+        return ""
+    for grp in m.groups():
+        if grp:
+            return grp.lstrip("0") or grp
+    return ""
+
+
+def _norm_subject_key(text: str) -> str:
+    s = re.sub(r"\b(re|fwd|fw)\s*:", " ", str(text or ""), flags=re.I)
+    s = re.sub(r"\[[^\]]*ticket[^\]]*\]", " ", s, flags=re.I)
+    s = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    return s[:64]
+
+
+def is_teams_item_allowed(
+    title: str,
+    url: str,
+    is_pinned: bool,
+    is_dm: bool,
+    zone_cfg: dict[str, Any],
+    summer_mode: bool = False,
+) -> tuple[bool, str]:
+    tf = zone_cfg.get("teams_filter") or {}
+    if not tf.get("enabled", True):
+        return True, "filter_disabled"
+
+    low = f"{title or ''} {url or ''}".lower()
+    muted = [str(m).lower().strip() for m in (tf.get("muted_channels") or []) if str(m).strip()]
+    if muted and not is_pinned and any(m in low for m in muted):
+        return False, "muted_channel"
+
+    if tf.get("allow_pinned", True) and is_pinned:
+        return True, "pinned"
+    if tf.get("allow_dms", True) and is_dm:
+        return True, "dm"
+
+    allowed = [str(a).lower().strip() for a in (tf.get("allowed_channels") or ["support", "general"]) if str(a).strip()]
+    if any(a in low for a in allowed):
+        return True, "allowed_channel"
+
+    if summer_mode:
+        summer_ch = [
+            str(s).lower().strip()
+            for s in (tf.get("summer_project_channels") or ["summer", "project", "refresh", "deployment", "reimage", "inventory", "cart"])
+            if str(s).strip()
+        ]
+        if any(s in low for s in summer_ch):
+            return True, "summer_project_channel"
+
+    return False, "filtered_channel"
+
+
+def score_ticket_impact(
+    ticket: dict[str, Any],
+    zone_cfg: dict[str, Any],
+    summer_mode: bool = False,
+) -> dict[str, Any]:
     blob = f"{ticket.get('subject', '')} {ticket.get('snippet', '')} {ticket.get('status', '')}"
     reasons: list[str] = []
     tier = "P2"
     score = 50
-
-    for label, pat in P0_RULES:
-        if re.search(pat, blob, re.I):
-            tier = "P0"
-            score = max(score, 100)
-            reasons.append(label)
-
-    if tier != "P0":
-        for label, pat in P1_RULES:
-            if re.search(pat, blob, re.I):
-                tier = "P1"
-                score = max(score, 80)
-                reasons.append(label)
+    deprioritized = False
 
     stale_days = int(ticket.get("days_waiting") or 0)
     stale_thresh = int(zone_cfg.get("stale_waiting_days") or 3)
+    cb_stale_days = int(zone_cfg.get("chromebook_stale_days") or 5)
+    cb_deprio_on = bool(zone_cfg.get("chromebook_deprioritize_enabled", True))
+
+    is_cb_repair = bool(CHROMEBOOK_RE.search(blob) and CHROMEBOOK_SYMPTOM_RE.search(blob))
+    is_cb_escalate = bool(CHROMEBOOK_ESCALATE_RE.search(blob))
+    is_summer_proj = bool(summer_mode and SUMMER_PROJECT_RE.search(blob))
+
+    if is_summer_proj:
+        tier = "P1"
+        score = max(score, 80)
+        reasons.append("Summer Project Mode priority")
+    elif cb_deprio_on and is_cb_repair and not is_cb_escalate:
+        if stale_days >= cb_stale_days:
+            tier = "P2"
+            score = max(score, 55)
+            reasons.append(f"Stale Chromebook repair ({stale_days}d >= {cb_stale_days}d)")
+        else:
+            tier = "P3"
+            score = 30
+            deprioritized = True
+            reasons.append("Chromebook repair (deprioritized batch)")
+    else:
+        for label, pat in P0_RULES:
+            if re.search(pat, blob, re.I):
+                tier = "P0"
+                score = max(score, 100)
+                reasons.append(label)
+
+        if is_cb_repair and is_cb_escalate and tier != "P0":
+            tier = "P1"
+            score = max(score, 85)
+            reasons.append("Chromebook pool depleted / urgent escalation")
+
+        if tier != "P0":
+            for label, pat in P1_RULES:
+                if re.search(pat, blob, re.I):
+                    tier = "P1"
+                    score = max(score, 80)
+                    reasons.append(label)
+
     ready_to_close = False
     for label, pat in P3_RULES:
         if re.search(pat, blob, re.I):
@@ -175,7 +329,7 @@ def score_ticket_impact(ticket: dict[str, Any], zone_cfg: dict[str, Any]) -> dic
             tier = "P3"
             score = 20
 
-    if str(ticket.get("priority") or "").lower() in {"urgent", "high"} and tier == "P2":
+    if not deprioritized and str(ticket.get("priority") or "").lower() in {"urgent", "high"} and tier == "P2":
         tier = "P1"
         score = max(score, 75)
         reasons.append(f"Stated priority: {ticket.get('priority')}")
@@ -192,12 +346,11 @@ def score_ticket_impact(ticket: dict[str, Any], zone_cfg: dict[str, Any]) -> dic
         "impact_tier": tier,
         "impact_score": score,
         "impact_reasons": list(dict.fromkeys(reasons)) or ["Standard field support"],
+        "deprioritized": deprioritized,
         "ready_to_close": ready_to_close,
         "gear": list(dict.fromkeys(gear)),
         "prep": list(dict.fromkeys(prep)),
     }
-
-
 
 
 def _extract_json_array(raw: str) -> list[dict[str, Any]]:
@@ -318,6 +471,8 @@ def extract_teams_tasks_local(profile_dir: pathlib.Path, thread: dict[str, Any],
 def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[str, Any]:
     st = load_state(profile_dir)
     zone_cfg = load_zone_config(profile_dir)
+    local_ov = load_local_override(profile_dir)
+    summer_mode = is_summer_project_mode(st, zone_cfg, local_ov)
     tab_id = str(payload.get("tab_id") or "manual")
     now_iso = datetime.datetime.now().isoformat(timespec="seconds")
 
@@ -333,7 +488,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
         save_state(profile_dir, st)
         return {"ok": True, "needs_login": True, "tab_id": tab_id}
 
-    counts = {"tickets": 0, "comms": 0, "meetings": 0, "alerts": 0, "kb_docs": 0}
+    counts = {"tickets": 0, "comms": 0, "meetings": 0, "alerts": 0, "kb_docs": 0, "teams_skipped": 0}
 
     if "tickets" in payload and isinstance(payload["tickets"], list):
         by_id = {str(t.get("id")): t for t in st.get("tickets", []) if t.get("id")}
@@ -344,7 +499,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             if not is_in_zone(raw, zone_cfg):
                 continue
             site = raw.get("site") or match_site(f"{raw.get('subject', '')} {raw.get('snippet', '')}", zone_cfg)
-            scored = score_ticket_impact(raw, zone_cfg)
+            scored = score_ticket_impact(raw, zone_cfg, summer_mode=summer_mode)
             by_id[tid] = {
                 "id": tid,
                 "url": str(raw.get("url") or ""),
@@ -370,38 +525,63 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             cid = str(raw.get("id") or "").strip()
             if not cid:
                 continue
+            src_kind = str(raw.get("source") or "teams")
+            title_txt = str(raw.get("title") or "Follow-up task")
+            snip_txt = str(raw.get("snippet") or "")[:360]
+            url_txt = str(raw.get("url") or "")
+            tref = str(raw.get("ticket_ref") or "").strip() or extract_ticket_ref(f"{title_txt} {snip_txt} {url_txt}")
             by_id[cid] = {
                 "id": cid,
-                "source": str(raw.get("source") or "teams"),
-                "title": str(raw.get("title") or "Follow-up task"),
-                "snippet": str(raw.get("snippet") or "")[:360],
-                "url": str(raw.get("url") or ""),
-                "site": raw.get("site") or match_site(f"{raw.get('title', '')} {raw.get('snippet', '')}", zone_cfg),
+                "source": src_kind,
+                "title": title_txt,
+                "snippet": snip_txt,
+                "url": url_txt,
+                "site": raw.get("site") or match_site(f"{title_txt} {snip_txt}", zone_cfg),
                 "urgency": str(raw.get("urgency") or "P1"),
+                "channel_name": str(raw.get("channel_name") or ""),
+                "is_pinned": bool(raw.get("is_pinned", False)),
+                "is_dm": bool(raw.get("is_dm", False)),
+                "chat_kind": str(raw.get("chat_kind") or ""),
+                "ticket_ref": tref,
+                "is_ticket_email": bool(
+                    raw.get("is_ticket_email")
+                    or (src_kind == "outlook" and (bool(tref) or bool(FRESHSERVICE_MAIL_RE.search(f"{title_txt} {snip_txt}"))))
+                ),
                 "seen_at": now_iso,
             }
             counts["comms"] += 1
         st["comms_tasks"] = list(by_id.values())
 
-
     if "teams_thread" in payload and isinstance(payload["teams_thread"], dict):
         th = payload["teams_thread"]
-        chat_key = re.sub(r"[^a-z0-9]+", "-", str(th.get("chat_title") or "default").lower()).strip("-") or "default"
-        sig_blob = json.dumps(
-            {"m": th.get("messages") or [], "f": (th.get("fallback_text") or "")[-1200:]},
-            sort_keys=True,
-        )
-        h_now = hashlib.sha256(sig_blob.encode("utf-8", "ignore")).hexdigest()[:16]
-        hashes = st.setdefault("teams_thread_hashes", {})
-        if hashes.get(chat_key) != h_now:
-            adhoc = extract_teams_tasks_local(profile_dir, th, zone_cfg)
-            by_id = {str(c.get("id")): c for c in st.get("comms_tasks", []) if c.get("id")}
-            for item in adhoc:
-                item["seen_at"] = now_iso
-                by_id[item["id"]] = item
-                counts["comms"] += 1
-            st["comms_tasks"] = list(by_id.values())
-            hashes[chat_key] = h_now
+        th_title = str(th.get("chat_title") or "default")
+        th_url = str(th.get("url") or "")
+        th_pinned = bool(th.get("is_pinned", False))
+        th_dm = bool(th.get("is_dm", False))
+        allowed, _reason = is_teams_item_allowed(th_title, th_url, th_pinned, th_dm, zone_cfg, summer_mode=summer_mode)
+        if not allowed:
+            counts["teams_skipped"] += 1
+        else:
+            chat_key = re.sub(r"[^a-z0-9]+", "-", th_title.lower()).strip("-") or "default"
+            sig_blob = json.dumps(
+                {"m": th.get("messages") or [], "f": (th.get("fallback_text") or "")[-1200:]},
+                sort_keys=True,
+            )
+            h_now = hashlib.sha256(sig_blob.encode("utf-8", "ignore")).hexdigest()[:16]
+            hashes = st.setdefault("teams_thread_hashes", {})
+            if hashes.get(chat_key) != h_now:
+                adhoc = extract_teams_tasks_local(profile_dir, th, zone_cfg)
+                by_id = {str(c.get("id")): c for c in st.get("comms_tasks", []) if c.get("id")}
+                for item in adhoc:
+                    item["seen_at"] = now_iso
+                    item["channel_name"] = th_title
+                    item["is_pinned"] = th_pinned
+                    item["is_dm"] = th_dm
+                    item["chat_kind"] = str(th.get("chat_kind") or ("dm" if th_dm else "channel"))
+                    by_id[item["id"]] = item
+                    counts["comms"] += 1
+                st["comms_tasks"] = list(by_id.values())
+                hashes[chat_key] = h_now
 
     if "meetings" in payload and isinstance(payload["meetings"], list):
         st["meetings"] = payload["meetings"]
@@ -428,7 +608,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             )
             counts["kb_docs"] += 1
 
-    st["tabs_health"][tab_id]["item_count"] = sum(counts.values())
+    st["tabs_health"][tab_id]["item_count"] = sum(v for k, v in counts.items() if k != "teams_skipped")
     save_state(profile_dir, st)
     return {"ok": True, "ingested": counts, "tab_id": tab_id}
 
@@ -479,24 +659,256 @@ def build_maps_url(site_names: list[str], zone_cfg: dict[str, Any]) -> str:
     return f"https://www.google.com/maps/dir/?api=1&destination={dest}&waypoints={wps}&travelmode=driving"
 
 
+def _parse_meeting_minutes(time_str: str) -> int | None:
+    m = re.search(r"(\d{1,2}):(\d{2})\s*(AM|PM)?", str(time_str or ""), re.I)
+    if not m:
+        return None
+    hh = int(m.group(1))
+    mm = int(m.group(2))
+    ampm = (m.group(3) or "").upper()
+    if ampm == "PM" and hh != 12:
+        hh += 12
+    elif ampm == "AM" and hh == 12:
+        hh = 0
+    return hh * 60 + mm
+
+
+def _fmt_minutes_12h(total_mins: int) -> str:
+    total_mins = max(0, min(23 * 60 + 59, int(total_mins)))
+    hh, mm = divmod(total_mins, 60)
+    ampm = "AM" if hh < 12 else "PM"
+    h12 = hh % 12 or 12
+    return f"{h12}:{mm:02d} {ampm}"
+
+
+def build_morning_brief(
+    profile_dir: pathlib.Path,
+    plan: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    zone_cfg = load_zone_config(profile_dir)
+    local_ov = load_local_override(profile_dir)
+    if plan is None:
+        plan = build_daily_plan(profile_dir, safe_screen=True)
+
+    mb_cfg = zone_cfg.get("morning_brief") or {}
+    workday_start = str(local_ov.get("workday_start_time") or mb_cfg.get("workday_start_time") or "07:00")
+    commute_mins = int(local_ov.get("commute_minutes") or mb_cfg.get("default_commute_minutes") or 15)
+    planning_space = str(local_ov.get("planning_space_label") or mb_cfg.get("planning_space_label") or "Planning Space / Tech Office")
+
+    start_mins = _parse_meeting_minutes(workday_start)
+    if start_mins is None:
+        start_mins = 7 * 60
+
+    open_sites = [c for c in plan.get("site_cards", []) if c.get("open_count", 0) > 0]
+    morning_meetings = []
+    for mtg in plan.get("meetings", []):
+        mm = _parse_meeting_minutes(str(mtg.get("time") or ""))
+        if mm is not None and mm <= 10 * 60:
+            morning_meetings.append((mm, mtg))
+    morning_meetings.sort(key=lambda x: x[0])
+
+    first_stop = planning_space
+    decision_reason = "Quiet morning (no P0/P1 site drop-in needed) — start at planning space for remote wins & triage."
+    target_mins = start_mins
+
+    if morning_meetings and morning_meetings[0][0] <= start_mins + 45:
+        m_mins, m_obj = morning_meetings[0]
+        m_site = match_site(str(m_obj.get("title") or ""), zone_cfg)
+        first_stop = m_site or planning_space
+        target_mins = max(6 * 60 + 15, m_mins - 10)
+        decision_reason = f"Early meeting anchor ({m_obj.get('time', '?')}: {m_obj.get('title', '')[:60]})."
+    elif open_sites and (open_sites[0].get("p0_count", 0) > 0 or open_sites[0].get("max_impact_score", 0) >= 80):
+        top = open_sites[0]
+        first_stop = top["site"]
+        if top.get("p0_count", 0) > 0:
+            decision_reason = f"{top['p0_count']} P0 classroom-blocking ticket(s) at {first_stop}."
+        else:
+            decision_reason = f"High-priority P1 work ({top['open_count']} open) at {first_stop}."
+    elif plan.get("outage_alerts"):
+        first_stop = planning_space
+        decision_reason = "Active service outage alert — triage from planning space / monitor status first."
+    elif open_sites:
+        non_dep = [t for c in open_sites for t in c.get("tickets", []) if not t.get("checked") and not t.get("deprioritized")]
+        if non_dep:
+            decision_reason = f"No urgent P0/P1 alarms — start at {planning_space}, then head to {open_sites[0]['site']} ({open_sites[0]['open_count']} open)."
+        else:
+            decision_reason = f"Only batch/deprioritized Chromebook repairs open — start at {planning_space}."
+
+    site_commute_map = local_ov.get("site_commute_minutes") or {}
+    eff_commute = int(site_commute_map.get(first_stop, commute_mins))
+    leave_mins = max(5 * 60 + 30, target_mins - eff_commute)
+
+    today_iso = datetime.date.today().isoformat()
+    updated_at = str(plan.get("updated_at") or "")
+    stale_sync = not updated_at.startswith(today_iso)
+
+    return {
+        "date": plan.get("date") or today_iso,
+        "zone_name": plan.get("zone_name", "Field Zone"),
+        "summer_project_mode": bool(plan.get("summer_project_mode", False)),
+        "first_stop": first_stop,
+        "planning_space_label": planning_space,
+        "target_arrival_time": _fmt_minutes_12h(target_mins),
+        "suggested_leave_time": _fmt_minutes_12h(leave_mins),
+        "commute_minutes": eff_commute,
+        "decision_reason": decision_reason,
+        "stale_sync_warning": stale_sync,
+        "last_sync": updated_at or "Never",
+        "open_site_count": len(open_sites),
+        "ready_to_close_count": len(plan.get("ready_to_close", [])),
+        "comms_count": len([c for c in plan.get("comms_tasks", []) if not c.get("checked")]),
+        "deprioritized_count": int((plan.get("phase_a_stats") or {}).get("chromebook_deprioritized", 0)),
+        "deduped_outlook_count": int((plan.get("phase_a_stats") or {}).get("outlook_deduped", 0)),
+        "filtered_teams_count": int((plan.get("phase_a_stats") or {}).get("teams_filtered", 0)),
+        "route_stops": [
+            {
+                "site": c["site"],
+                "open_count": c["open_count"],
+                "p0_count": c["p0_count"],
+                "p1_count": c["p1_count"],
+                "deprioritized_count": c.get("deprioritized_count", 0),
+                "gear_list": c.get("gear_list", [])[:4],
+            }
+            for c in open_sites[:6]
+        ],
+        "dashboard_url": plan.get("dashboard_url", ""),
+        "google_maps_url": plan.get("google_maps_url", ""),
+    }
+
+
+def format_morning_brief_text(brief: dict[str, Any]) -> str:
+    mode_tag = " [SUMMER PROJECT MODE]" if brief.get("summer_project_mode") else ""
+    lines = [
+        f"[6:00 AM START-OF-DAY BRIEF | {brief['zone_name']} | {brief['date']}]{mode_tag}",
+        f"Leave by: {brief['suggested_leave_time']} (target {brief['target_arrival_time']}, ~{brief['commute_minutes']}m commute)",
+        f"First Stop: {brief['first_stop']}",
+        f"Why: {brief['decision_reason']}",
+    ]
+    if brief.get("stale_sync_warning"):
+        lines.append(f"Sync Note: Last browser sync was {brief['last_sync']} — open Work Chrome to refresh live tickets.")
+    stops = brief.get("route_stops") or []
+    if stops:
+        lines.append("Route Order:")
+        for idx, s in enumerate(stops, 1):
+            tags = []
+            if s.get("p0_count"):
+                tags.append(f"P0:{s['p0_count']}")
+            if s.get("p1_count"):
+                tags.append(f"P1:{s['p1_count']}")
+            if s.get("deprioritized_count"):
+                tags.append(f"CB-Batch:{s['deprioritized_count']}")
+            tag_str = f" [{' '.join(tags)}]" if tags else ""
+            lines.append(f"  {idx}. {s['site']}{tag_str} ({s['open_count']} open)")
+            if s.get("gear_list"):
+                lines.append(f"     Pack: {', '.join(s['gear_list'])}")
+    else:
+        lines.append("Route Order: No open zone tickets synced yet.")
+    lines.append(
+        f"Queue: {brief['comms_count']} comms | {brief['ready_to_close_count']} ready-to-close | "
+        f"Filtered: {brief['deduped_outlook_count']} dup-mail, {brief['filtered_teams_count']} teams-noise, {brief['deprioritized_count']} CB-batch"
+    )
+    if brief.get("dashboard_url"):
+        lines.append(f"Dashboard: {brief['dashboard_url']}")
+    if brief.get("google_maps_url"):
+        lines.append(f"Schools Map: {brief['google_maps_url']}")
+    return "\n".join(lines)
+
+
 def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None) -> dict[str, Any]:
     st = load_state(profile_dir)
     zone_cfg = load_zone_config(profile_dir)
+    local_ov = load_local_override(profile_dir)
+    summer_mode = is_summer_project_mode(st, zone_cfg, local_ov)
     safe = st.get("safe_screen", True) if safe_screen is None else safe_screen
     checked = set(st.get("checked_ids", []))
+    priority_sites = {str(s).lower().strip() for s in (zone_cfg.get("priority_sites") or [])}
 
     def _clean(v: str) -> str:
         return safe_scrub(v, profile_dir) if safe else v
 
+    # Re-score tickets dynamically so Summer Project Mode & deprioritization rules reflect immediately
     tickets = []
+    ticket_id_set: set[str] = set()
+    ticket_subj_map: dict[str, str] = {}
+    cb_deprio_cnt = 0
+
     for t in st.get("tickets", []):
         tid = str(t.get("id"))
+        tid_norm = tid.lstrip("#").lstrip("0") or tid
+        ticket_id_set.add(tid_norm)
+        subj_key = _norm_subject_key(t.get("subject", ""))
+        if len(subj_key) >= 12:
+            ticket_subj_map[subj_key] = tid_norm
+
+        rescored = score_ticket_impact(t, zone_cfg, summer_mode=summer_mode)
+        if rescored.get("deprioritized") and f"ticket:{tid}" not in checked:
+            cb_deprio_cnt += 1
         tickets.append({
             **t,
+            **rescored,
             "subject_display": _clean(t.get("subject", "")),
             "snippet_display": _clean(t.get("snippet", "")),
             "checked": f"ticket:{tid}" in checked,
+            "outlook_reply_ping": False,
         })
+
+    # Phase A1 & A3: Deduplicate Outlook Freshservice emails & filter Teams channels/DMs/Summer Mode
+    dedupe_on = bool(zone_cfg.get("outlook_dedupe_enabled", True))
+    outlook_deduped = 0
+    teams_filtered = 0
+    replied_ticket_ids: set[str] = set()
+    comms = []
+
+    for c in st.get("comms_tasks", []):
+        cid = str(c.get("id"))
+        src_kind = str(c.get("source") or "teams").lower()
+        title_raw = str(c.get("title") or "")
+        snip_raw = str(c.get("snippet") or "")
+        url_raw = str(c.get("url") or "")
+
+        if src_kind == "outlook" and dedupe_on:
+            tref = str(c.get("ticket_ref") or "").lstrip("#").lstrip("0") or extract_ticket_ref(f"{title_raw} {snip_raw} {url_raw}")
+            is_fs_mail = bool(c.get("is_ticket_email") or tref or FRESHSERVICE_MAIL_RE.search(f"{title_raw} {snip_raw}"))
+            matched_tid = ""
+            if tref and tref in ticket_id_set:
+                matched_tid = tref
+            elif is_fs_mail:
+                mail_key = _norm_subject_key(title_raw)
+                for skey, stid in ticket_subj_map.items():
+                    if skey in mail_key or (len(mail_key) >= 12 and mail_key in skey):
+                        matched_tid = stid
+                        break
+            if matched_tid:
+                outlook_deduped += 1
+                if REQUESTER_REPLY_RE.search(f"{title_raw} {snip_raw}"):
+                    replied_ticket_ids.add(matched_tid)
+                continue
+
+        if src_kind == "teams":
+            ch_title = str(c.get("channel_name") or title_raw)
+            is_pinned = bool(c.get("is_pinned", False))
+            is_dm = bool(c.get("is_dm", False))
+            ok_team, _why = is_teams_item_allowed(ch_title, url_raw, is_pinned, is_dm, zone_cfg, summer_mode=summer_mode)
+            if not ok_team:
+                teams_filtered += 1
+                continue
+
+        comms.append({
+            **c,
+            "title_display": _clean(title_raw),
+            "snippet_display": _clean(snip_raw),
+            "checked": f"comms:{cid}" in checked,
+        })
+
+    for t in tickets:
+        tid_norm = str(t.get("id")).lstrip("#").lstrip("0") or str(t.get("id"))
+        if tid_norm in replied_ticket_ids:
+            t["outlook_reply_ping"] = True
+            if "Outlook reply detected" not in t["impact_reasons"]:
+                t["impact_reasons"] = ["Outlook reply detected", *t["impact_reasons"]]
+            if not t.get("deprioritized") and t.get("impact_tier") in ("P2", "P3"):
+                t["impact_tier"] = "P1"
+                t["impact_score"] = max(int(t.get("impact_score") or 0), 82)
 
     # Group open (unchecked) & checked tickets by site
     site_map: dict[str, list[dict[str, Any]]] = {}
@@ -511,6 +923,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         max_score = max((x.get("impact_score", 0) for x in open_tix), default=0)
         p0_cnt = sum(1 for x in open_tix if x.get("impact_tier") == "P0")
         p1_cnt = sum(1 for x in open_tix if x.get("impact_tier") == "P1")
+        dep_cnt = sum(1 for x in open_tix if x.get("deprioritized"))
         gear = list(dict.fromkeys(g for x in open_tix for g in x.get("gear", [])))
         prep = list(dict.fromkeys(p for x in open_tix for p in x.get("prep", [])))
         smeta = sites_cfg.get(sname, {})
@@ -519,11 +932,13 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         site_cards.append({
             "site": sname,
             "address": smeta.get("address", ""),
+            "is_priority_site": sname.lower().strip() in priority_sites,
             "cluster_order": int(smeta.get("cluster_order", 99)),
             "open_count": len(open_tix),
             "total_count": len(stix_sorted),
             "p0_count": p0_cnt,
             "p1_count": p1_cnt,
+            "deprioritized_count": dep_cnt,
             "max_impact_score": max_score,
             "gear_list": gear,
             "prep_notes": prep,
@@ -537,6 +952,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             0 if (cur and c["site"].lower() == cur.lower() and c["open_count"] > 0) else 1,
             -c["p0_count"],
             -c["max_impact_score"],
+            0 if c["is_priority_site"] else 1,
             c["cluster_order"],
             c["site"],
         )
@@ -544,16 +960,6 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
 
     route_sites = [c["site"] for c in site_cards if c["open_count"] > 0 and c["address"]]
     maps_url = build_maps_url(route_sites, zone_cfg)
-
-    comms = []
-    for c in st.get("comms_tasks", []):
-        cid = str(c.get("id"))
-        comms.append({
-            **c,
-            "title_display": _clean(c.get("title", "")),
-            "snippet_display": _clean(c.get("snippet", "")),
-            "checked": f"comms:{cid}" in checked,
-        })
 
     tabs_health = []
     for tcfg in zone_cfg.get("watched_tabs", []):
@@ -566,13 +972,20 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             "item_count": int(live.get("item_count", 0)),
         })
 
-    return {
+    plan = {
         "date": st.get("date"),
         "updated_at": st.get("updated_at") or "Not synced yet",
         "zone_name": zone_cfg.get("zone_name", "Field Zone"),
         "dashboard_url": zone_cfg.get("dashboard_url", "http://127.0.0.1:8788"),
         "current_site": cur,
         "safe_screen": safe,
+        "summer_project_mode": summer_mode,
+        "phase_a_stats": {
+            "outlook_deduped": outlook_deduped,
+            "teams_filtered": teams_filtered,
+            "chromebook_deprioritized": cb_deprio_cnt,
+            "local_override_present": local_override_path(profile_dir).exists(),
+        },
         "outage_alerts": st.get("outage_alerts", []),
         "meetings": st.get("meetings", []),
         "route_order": route_sites,
@@ -590,6 +1003,8 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         },
         "tabs_health": tabs_health,
     }
+    plan["morning_brief"] = build_morning_brief(profile_dir, plan=plan)
+    return plan
 
 
 def draft_reply_local(profile_dir: pathlib.Path, ticket_or_text: str, instruction: str = "") -> dict[str, Any]:
