@@ -665,7 +665,9 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 if not pc.verify_geo_token(profile_dir, supplied, auth_hdr):
                     self._send_json(403, {"ok": False, "error": "Invalid or missing X-Geo-Token"})
                     return
-                self._send_json(200, pc.handle_geofence_event(profile_dir, body))
+                res = pc.handle_geofence_event(profile_dir, body)
+                is_owntracks = (isinstance(body, dict) and "_type" in body) or ("owntracks" in (self.headers.get("User-Agent") or "").lower())
+                self._send_json(200, [] if is_owntracks else res)
             elif post_route == "/api/location/simulate":
                 self._send_json(200, pc.handle_geofence_event(profile_dir, body))
             elif post_route == "/api/clear":
