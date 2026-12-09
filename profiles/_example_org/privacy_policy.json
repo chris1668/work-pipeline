@@ -1,0 +1,10 @@
+﻿{
+  "enforce_zero_pii": true,
+  "allowed_dummy_domains": ["example.org", "example.com", "demo.local"],
+  "allowed_public_emails": [],
+  "org_blocklist": ["REPLACE_WITH_ORG_NAME"],
+  "placeholder_map": {
+    "REPLACE_WITH_ORG_DOMAIN.EDU": "[ORG_DOMAIN]"
+  },
+  "internal_only_terms": ["local admin", "recovery key", "laps", "sudo ", "mdm console"]
+}

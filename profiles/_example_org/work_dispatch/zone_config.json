@@ -1,0 +1,17 @@
+﻿{
+  "zone_name": "Zone A",
+  "freshservice_group_matches": ["Zone A"],
+  "assigned_tech_names": ["Alex Tech"],
+  "teammates": [],
+  "stale_waiting_days": 3,
+  "auto_wipe_hour_local": 19,
+  "dashboard_url": "http://127.0.0.1:8788",
+  "sites": {
+    "North High School": {
+      "address": "100 Example Ave, Example City, OR",
+      "notes": "Main office check-in at front desk."
+    }
+  },
+  "gear_rules": {},
+  "watched_tabs": {}
+}

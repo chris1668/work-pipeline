@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "WorkPipeline Dispatch & KB Mirror (Read-Only)",
+  "version": "1.0.0",
+  "description": "Read-only local sync for Work Dispatch (127.0.0.1:8788) and passive Freshservice KB / 2nd Brain mirroring.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8788/*",
+    "https://*.freshservice.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.cloud.microsoft/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.cloud.microsoft/*",
+    "https://*.onenote.com/*",
+    "https://*.sharepoint.com/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Work Dispatch & KB Mirror"
+  }
+}

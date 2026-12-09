@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+body{width:340px;margin:0;padding:12px;background:#0d1117;color:#e6edf3;font-family:-apple-system,Segoe UI,sans-serif;font-size:13px}
+h3{margin:0 0 8px;font-size:15px}
+.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px;margin-bottom:10px}
+input,select{width:100%;box-sizing:border-box;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 8px;margin:4px 0 8px}
+button,a.btn{display:inline-block;background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;cursor:pointer;text-decoration:none;font-size:12px;margin-right:6px}
+button.primary{background:#58a6ff;color:#0d1117;border-color:#58a6ff;font-weight:700}
+.muted{color:#8b949e;font-size:11.5px}
+pre{background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:8px;white-space:pre-wrap;font-size:11.5px;margin:6px 0 0;max-height:150px;overflow:auto}
+</style>
+</head>
+<body>
+  <h3>Work Dispatch &amp; KB Mirror</h3>
+
+  <div class="card">
+    <div class="muted">Read-only local sync to <code>127.0.0.1:8788</code></div>
+    <div style="margin-top:8px">
+      <button class="primary" id="sync-btn">Sync All Work Tabs Now</button>
+      <a class="btn" href="http://127.0.0.1:8788" target="_blank">Open Dashboard</a>
+    </div>
+    <pre id="status-out">Ready.</pre>
+  </div>
+
+  <div class="card">
+    <strong>Mirror Current Page to Local KB</strong>
+    <div class="muted">Use on Freshservice KB renewals, 2nd Brain OneNote, or Software List.</div>
+    <select id="src-type">
+      <option value="auto">Auto-Detect Audience/Type</option>
+      <option value="freshservice_external">Freshservice External KB (Staff/Student)</option>
+      <option value="freshservice_internal">Freshservice Internal KB (TIS Only)</option>
+      <option value="second_brain_onenote">2nd Brain OneNote (Internal)</option>
+      <option value="approved_software">Approved Software List</option>
+      <option value="service_catalog">Service Catalog</option>
+    </select>
+    <button class="primary" id="mirror-btn">Mirror This Tab Now</button>
+  </div>
+
+  <div class="card">
+    <strong>One-Time Local Token Setup</strong>
+    <input type="password" id="tok-input" placeholder="Paste .dispatch_token here...">
+    <label class="muted"><input type="checkbox" id="passive-kb" style="width:auto" checked> Auto-mirror Freshservice KB articles I browse</label>
+    <div style="margin-top:6px"><button id="save-btn">Save Settings</button></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

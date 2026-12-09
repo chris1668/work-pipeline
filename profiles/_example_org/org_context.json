@@ -1,0 +1,21 @@
+﻿{
+  "profile_name": "_example_org",
+  "sector": "IT Support",
+  "ai_mode": "sanitized_cloud",
+  "allowed_cloud_providers": ["gemini", "copilot"],
+  "local_ollama": {
+    "url": "http://127.0.0.1:11434/api/chat",
+    "model": "qwen3.5:9b",
+    "num_ctx": 12288,
+    "think": false
+  },
+  "work_kb": {
+    "output_adapter": "freshservice_html",
+    "default_provider": "local"
+  },
+  "tech_stack": ["Freshservice Solutions KB", "Windows 11", "macOS", "ChromeOS"],
+  "audiences": {
+    "internal": "IT Technicians (concise runbooks, escalation steps, verification)",
+    "external": "End Users (plain English, high-contrast callouts, when to submit a ticket)"
+  }
+}

@@ -1,0 +1,22 @@
+﻿# Employer cartridges (keep public repo 100% generic)
+profiles/*
+!profiles/_example_org/
+active_profile.json
+
+# Runtime state, logs, caches & secrets
+logs/
+*.log
+*.bak*
+*.db
+*.sqlite*
+*.key
+*.age
+.env
+*token*
+*secret*
+*local_override*
+daily_state.json
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
