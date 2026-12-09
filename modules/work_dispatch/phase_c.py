@@ -1,5 +1,5 @@
 """Phase C Engine for WorkPipeline Dispatch:
-- Rolling Ticket Metrics Ledger (You vs. Zone Team vs. Peer Tier + Freshservice CSV import)
+- Rolling Ticket Metrics Ledger (Category Mix, Impact-Weighted Score, Zone/Team & Weekly Trends + CSV import)
 - Personal Development (PD) Goal & Evidence Tracker (.docx + OneDrive/Word tab sync)
 - Passive Android Geofence Webhook (OwnTracks & Tasker compatible, zero home-GPS retention)
 """
@@ -26,6 +26,51 @@ from modules.work_kb import studio as kbs
 RESOLVED_STATUS_RE = re.compile(r"\b(resolved|closed|completed|done|cancelled)\b", re.I)
 WAITING_STATUS_RE = re.compile(r"\b(pending|waiting|on\s+hold)\b", re.I)
 
+DEFAULT_IMPACT_WEIGHTS: dict[str, float] = {
+    "P0": 4.0,
+    "P1": 3.0,
+    "P2": 1.5,
+    "P3": 0.75,
+    "chromebook_batch": 0.75,
+}
+
+CATEGORY_LABELS: dict[str, str] = {
+    "classroom_av_hot": "Classroom / AV & Display",
+    "network_wifi": "Network / Wi-Fi / Phone",
+    "staff_device": "Staff Laptop / Desktop",
+    "printer_copier": "Printer / Copier",
+    "accounts_software": "Accounts / Software / Apps",
+    "chromebook_batch": "Chromebook Repair",
+    "general_field": "General Field Support",
+}
+
+CATEGORY_RULES: list[tuple[str, str]] = [
+    (
+        "classroom_av_hot",
+        r"\b(projector|miracast|screenbeam|apple\s*tv|airplay|smart\s*board|promethean|viewsonic|interactive\s*(panel|display|board)|doc\s*cam|document\s*camera|classroom\s*(audio|speaker|mic|sound|tv|display)|intercom|bell\s*system|pa\s*system|hdmi)\b",
+    ),
+    (
+        "network_wifi",
+        r"\b(wi-?fi|wireless|network|ethernet|switch|access\s*point|\bap\b|idf|mdf|vlan|dhcp|dns|internet\s*(down|out)|meraki|voip|desk\s*phone|cisco\s*phone|jack\s*not\s*working)\b",
+    ),
+    (
+        "printer_copier",
+        r"\b(printer|copier|papercut|toner|paper\s*jam|scanner|ricoh|xerox|sharp\s*copier|laserjet|print\s*queue|badge\s*tap)\b",
+    ),
+    (
+        "chromebook_batch",
+        r"\b(chromebook|chrome\s*book|cb\s*repair|cracked\s*screen|missing\s*key|broken\s*hinge|loaner\s*cart|student\s*device)\b",
+    ),
+    (
+        "staff_device",
+        r"\b(macbook|imac|laptop|desktop|workstation|windows\s*1[01]|jamf|intune|docking\s*station|dock|dual\s*monitor|second\s*monitor|staff\s*ipad|surface|blue\s*screen|bitlocker)\b",
+    ),
+    (
+        "accounts_software",
+        r"\b(password|login|log\s*in|account|locked\s*out|\bmfa\b|\bsso\b|clever|classlink|synergy|canvas|outlook|teams|office\s*365|google\s*drive|software\s*install|license|adobe|zoom|email)\b",
+    ),
+]
+
 
 def _wd_dir(profile_dir: pathlib.Path) -> pathlib.Path:
     d = profile_dir / "work_dispatch"
@@ -50,7 +95,7 @@ def _save_json(path: pathlib.Path, data: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. TICKET METRICS LEDGER (You vs. Zone Team vs. Peer Tier)
+# 1. TICKET METRICS LEDGER (Category Mix, Impact Weights, Zone & Weekly Trends)
 # ---------------------------------------------------------------------------
 
 def metrics_ledger_path(profile_dir: pathlib.Path) -> pathlib.Path:
@@ -59,6 +104,87 @@ def metrics_ledger_path(profile_dir: pathlib.Path) -> pathlib.Path:
 
 def _norm_name(val: str) -> str:
     return re.sub(r"\s+", " ", str(val or "").strip()).lower()
+
+
+def _parse_date_iso(raw_val: str, fallback: str = "") -> str:
+    txt = str(raw_val or "").strip()
+    if not txt:
+        return fallback
+    m_iso = re.match(r"^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}(?::\d{2})?))?", txt)
+    if m_iso:
+        return f"{m_iso.group(1)}T{m_iso.group(2)}" if m_iso.group(2) else m_iso.group(1)
+    for fmt in (
+        "%m/%d/%Y %I:%M %p",
+        "%m/%d/%Y %H:%M:%S",
+        "%m/%d/%Y %H:%M",
+        "%m/%d/%Y",
+        "%Y/%m/%d %H:%M:%S",
+        "%Y/%m/%d",
+        "%b %d, %Y %I:%M %p",
+        "%b %d, %Y",
+        "%d-%b-%Y %H:%M",
+        "%d-%b-%Y",
+    ):
+        try:
+            dt = datetime.datetime.strptime(txt[:25].strip(), fmt)
+            return dt.strftime("%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            continue
+    return txt[:19]
+
+
+def _week_key(date_str: str) -> str:
+    d_part = str(date_str or "")[:10]
+    try:
+        dt = datetime.date.fromisoformat(d_part)
+        iso = dt.isocalendar()
+        return f"{iso[0]}-W{iso[1]:02d}"
+    except ValueError:
+        return ""
+
+
+def classify_ticket_category(
+    subject: str,
+    snippet: str = "",
+    raw_type: str = "",
+    deprioritized_cb: bool = False,
+    impact_tier: str = "P2",
+) -> str:
+    blob = f"{subject} {snippet} {raw_type}".strip()
+    if deprioritized_cb:
+        return "chromebook_batch"
+    # If subject explicitly mentions Chromebook hardware repair without a P0/P1 outage escalation
+    if re.search(r"\b(chromebook|chrome\s*book)\b", blob, re.I) and impact_tier not in ("P0", "P1"):
+        return "chromebook_batch"
+    for cat_key, pattern in CATEGORY_RULES:
+        if re.search(pattern, blob, re.I):
+            return cat_key
+    return "general_field"
+
+
+def _resolve_impact_weights(zone_cfg: dict[str, Any]) -> dict[str, float]:
+    out = dict(DEFAULT_IMPACT_WEIGHTS)
+    custom = (zone_cfg.get("metrics") or {}).get("impact_weights") or {}
+    for k, v in custom.items():
+        if k in out:
+            try:
+                out[k] = max(0.1, float(v))
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _ticket_impact_points(row: dict[str, Any], category: str, weights: dict[str, float]) -> float:
+    tier = str(row.get("impact_tier") or "P2").upper()
+    if tier == "P0":
+        return weights["P0"]
+    if tier == "P1":
+        return weights["P1"]
+    if category == "chromebook_batch" or row.get("deprioritized_cb"):
+        return weights["chromebook_batch"]
+    if tier == "P3":
+        return weights["P3"]
+    return weights["P2"]
 
 
 def record_metrics_tickets(
@@ -74,6 +200,7 @@ def record_metrics_tickets(
 
     ledger = _load_json(metrics_ledger_path(profile_dir), {"updated_at": "", "tickets": {}})
     store: dict[str, dict[str, Any]] = ledger.setdefault("tickets", {})
+    sites_cfg = zone_cfg.get("sites") or {}
     now_iso = datetime.datetime.now().isoformat(timespec="seconds")
     today_iso = datetime.date.today().isoformat()
     recorded = 0
@@ -83,22 +210,49 @@ def record_metrics_tickets(
         if not tid:
             continue
         prev = store.get(tid) or {}
-        subject = str(raw.get("subject") or prev.get("subject") or f"Ticket #{tid}")
+        raw_subj = str(raw.get("subject") or "").strip()
+        subject = raw_subj or f"Ticket #{tid}"
         snippet = str(raw.get("snippet") or "")
+        raw_type = str(raw.get("category") or raw.get("type") or raw.get("item") or "").strip()
         group = str(raw.get("group") or prev.get("group") or "").strip()
         assignee = str(raw.get("assignee") or prev.get("assignee") or "Unassigned").strip() or "Unassigned"
-        site = str(raw.get("site") or prev.get("site") or eng.match_site(f"{subject} {snippet}", zone_cfg) or "Unmapped").strip()
+
+        raw_site = str(raw.get("site") or "").strip()
+        matched_site = eng.match_site(f"{raw_site} {subject} {snippet}", zone_cfg)
+        if matched_site != "Unmapped / District":
+            site = matched_site
+        else:
+            site = raw_site or str(prev.get("site") or "Unmapped / District")
+        site_meta = sites_cfg.get(site) or {}
+        site_zone = str(site_meta.get("zone") or prev.get("site_zone") or "Unmapped")
+
         status = str(raw.get("status") or prev.get("status") or "Open").strip()
         priority = str(raw.get("priority") or prev.get("priority") or "Medium").strip()
         days_waiting = int(raw.get("days_waiting") or prev.get("days_waiting") or 0)
         is_resolved = bool(RESOLVED_STATUS_RE.search(status))
-        created_at = str(raw.get("created_at") or prev.get("created_at") or today_iso)[:19]
-        resolved_at = str(raw.get("resolved_at") or prev.get("resolved_at") or (now_iso if is_resolved else ""))[:19]
+        created_at = _parse_date_iso(str(raw.get("created_at") or ""), str(prev.get("created_at") or today_iso))[:19]
+        resolved_at = _parse_date_iso(
+            str(raw.get("resolved_at") or ""),
+            str(prev.get("resolved_at") or (now_iso if is_resolved else "")),
+        )[:19]
 
         scored = eng.score_ticket_impact(
             {"subject": subject, "snippet": snippet, "status": status, "priority": priority, "days_waiting": days_waiting},
             zone_cfg,
         )
+        dep_cb = bool(scored.get("deprioritized"))
+        # Preserve an already-classified specific category if current sync lacks subject/type text
+        if raw_subj or snippet or raw_type or dep_cb:
+            category = classify_ticket_category(subject, snippet, raw_type, dep_cb, scored["impact_tier"])
+        else:
+            category = str(prev.get("category") or ("chromebook_batch" if prev.get("deprioritized_cb") else "general_field"))
+
+        # Preserve prior higher-signal impact tier if current sync is a bare placeholder subject
+        impact_tier = scored["impact_tier"]
+        if not raw_subj and not snippet and prev.get("impact_tier"):
+            impact_tier = str(prev["impact_tier"])
+            dep_cb = bool(prev.get("deprioritized_cb"))
+
         store[tid] = {
             "id": tid,
             "group": group,
@@ -106,12 +260,14 @@ def record_metrics_tickets(
             "assigned_to_me": eng.is_assigned_to_me({"assignee": assignee}, zone_cfg),
             "in_zone": eng.is_in_zone({"group": group, "site": site, "subject": subject, "snippet": snippet, "assignee": assignee}, zone_cfg),
             "site": site,
+            "site_zone": site_zone,
             "status": status,
             "is_resolved": is_resolved,
             "is_waiting": bool(WAITING_STATUS_RE.search(status)),
             "priority": priority,
-            "impact_tier": scored["impact_tier"],
-            "deprioritized_cb": bool(scored.get("deprioritized")),
+            "impact_tier": impact_tier,
+            "deprioritized_cb": dep_cb,
+            "category": category,
             "days_waiting": days_waiting,
             "created_at": created_at,
             "resolved_at": resolved_at,
@@ -154,6 +310,7 @@ def import_metrics_csv(profile_dir: pathlib.Path, csv_text: str) -> dict[str, An
         parsed.append({
             "id": tid,
             "subject": _pick(row, ("subject", "title", "summary")) or f"Ticket #{tid}",
+            "type": _pick(row, ("category", "sub-category", "subcategory", "item", "ticket type", "type")),
             "group": _pick(row, ("group", "assignment group", "team")),
             "assignee": _pick(row, ("agent", "responder", "assigned to", "assignee", "technician")) or "Unassigned",
             "site": _pick(row, ("location", "site", "school", "department", "building")),
@@ -164,7 +321,7 @@ def import_metrics_csv(profile_dir: pathlib.Path, csv_text: str) -> dict[str, An
         })
 
     if not parsed:
-        return {"ok": False, "error": "No valid ticket rows found. Include columns such as Ticket ID, Agent, Group, Status, and Location."}
+        return {"ok": False, "error": "No valid ticket rows found. Include columns such as Ticket ID, Subject, Agent, Group, Status, and Location."}
     res = record_metrics_tickets(profile_dir, parsed, zone_cfg=zone_cfg, source_tag="csv_import")
     res["imported_rows"] = len(parsed)
     return res
@@ -178,6 +335,8 @@ def build_metrics_summary(
     zone_cfg = eng.load_zone_config(profile_dir)
     local_ov = eng.load_local_override(profile_dir)
     mcfg = zone_cfg.get("metrics") or {}
+    sites_cfg = zone_cfg.get("sites") or {}
+    weights = _resolve_impact_weights(zone_cfg)
     peer_label = str(mcfg.get("peer_group_label") or "Peer Tier 1")
     zone_label = str(mcfg.get("zone_team_label") or zone_cfg.get("zone_name") or "Field Zone")
 
@@ -198,15 +357,25 @@ def build_metrics_summary(
     all_rows = list((ledger.get("tickets") or {}).values())
     cutoff_iso = (datetime.date.today() - datetime.timedelta(days=max(1, int(days_window)))).isoformat()
 
+    def _row_date(r: dict[str, Any]) -> str:
+        if r.get("is_resolved") and r.get("resolved_at"):
+            return str(r.get("resolved_at"))[:10]
+        return str(r.get("created_at") or r.get("last_seen") or "9999")[:10]
+
     rows = [
         r for r in all_rows
-        if str(r.get("last_seen") or r.get("created_at") or "9999")[:10] >= cutoff_iso
+        if max(_row_date(r), str(r.get("last_seen") or "")[:10]) >= cutoff_iso
     ]
 
     by_agent: dict[str, dict[str, Any]] = {}
-    by_site: dict[str, dict[str, int]] = {}
+    by_site: dict[str, dict[str, Any]] = {}
+    by_zone: dict[str, dict[str, Any]] = {}
+    by_cat: dict[str, dict[str, Any]] = {}
+    by_week: dict[str, dict[str, Any]] = {}
     alias_map: dict[str, str] = {}
     peer_seq = 0
+    win_cb_total = 0
+    win_hi_total = 0
 
     def _display_agent(raw_name: str, is_me: bool) -> str:
         if is_me:
@@ -232,6 +401,24 @@ def build_metrics_summary(
         if not in_peer and not is_me:
             continue
 
+        cat = str(r.get("category") or ("chromebook_batch" if r.get("deprioritized_cb") else "general_field"))
+        if cat not in CATEGORY_LABELS:
+            cat = "general_field"
+        is_cb = (cat == "chromebook_batch") or bool(r.get("deprioritized_cb"))
+        is_hi = r.get("impact_tier") in ("P0", "P1")
+        is_res = bool(r.get("is_resolved"))
+        pts = _ticket_impact_points(r, cat, weights)
+
+        if is_cb:
+            win_cb_total += 1
+        if is_hi:
+            win_hi_total += 1
+
+        sname = str(r.get("site") or "Unmapped / District")
+        smeta = sites_cfg.get(sname) or {}
+        szone = str(smeta.get("zone") or r.get("site_zone") or "Unmapped")
+        in_primary = bool(smeta.get("in_primary_zone", True)) if smeta else False
+
         scope = "me" if is_me else ("zone" if in_zone else "peer")
         key = "me" if is_me else norm_a
         rec = by_agent.setdefault(key, {
@@ -245,35 +432,147 @@ def build_metrics_summary(
             "waiting": 0,
             "high_impact": 0,
             "cb_batch": 0,
+            "standard_field": 0,
+            "impact_score": 0.0,
+            "resolved_impact_score": 0.0,
+            "categories": {},
+            "_sites": set(),
         })
         if in_zone or is_me:
             rec["in_zone"] = True
         rec["total"] += 1
-        if r.get("is_resolved"):
+        rec["impact_score"] += pts
+        rec["categories"][cat] = rec["categories"].get(cat, 0) + 1
+        if sname and not sname.lower().startswith("unmapped"):
+            rec["_sites"].add(sname)
+
+        if is_res:
             rec["resolved"] += 1
+            rec["resolved_impact_score"] += pts
         else:
             rec["open"] += 1
             if r.get("is_waiting"):
                 rec["waiting"] += 1
-        if r.get("impact_tier") in ("P0", "P1"):
-            rec["high_impact"] += 1
-        if r.get("deprioritized_cb"):
-            rec["cb_batch"] += 1
 
-        if in_zone or is_me:
-            sname = str(r.get("site") or "Unmapped")
-            srec = by_site.setdefault(sname, {"open": 0, "resolved": 0, "high_impact": 0, "total": 0})
-            srec["total"] += 1
-            if r.get("is_resolved"):
-                srec["resolved"] += 1
-            else:
-                srec["open"] += 1
-            if r.get("impact_tier") in ("P0", "P1"):
-                srec["high_impact"] += 1
+        if is_hi:
+            rec["high_impact"] += 1
+        elif is_cb:
+            rec["cb_batch"] += 1
+        else:
+            rec["standard_field"] += 1
+
+        # Category breakdown
+        crec = by_cat.setdefault(cat, {
+            "category": cat,
+            "label": CATEGORY_LABELS.get(cat, cat),
+            "total": 0,
+            "open": 0,
+            "resolved": 0,
+            "high_impact": 0,
+            "impact_score": 0.0,
+        })
+        crec["total"] += 1
+        crec["impact_score"] += pts
+        if is_res:
+            crec["resolved"] += 1
+        else:
+            crec["open"] += 1
+        if is_hi:
+            crec["high_impact"] += 1
+
+        # Feeder Zone breakdown
+        zrec = by_zone.setdefault(szone, {
+            "zone": szone,
+            "total": 0,
+            "open": 0,
+            "resolved": 0,
+            "high_impact": 0,
+            "cb_batch": 0,
+            "impact_score": 0.0,
+        })
+        zrec["total"] += 1
+        zrec["impact_score"] += pts
+        if is_res:
+            zrec["resolved"] += 1
+        else:
+            zrec["open"] += 1
+        if is_hi:
+            zrec["high_impact"] += 1
+        if is_cb:
+            zrec["cb_batch"] += 1
+
+        # Site breakdown (all recognized district sites + primary flag)
+        srec = by_site.setdefault(sname, {
+            "site": sname,
+            "zone": szone,
+            "in_primary_zone": in_primary,
+            "open": 0,
+            "resolved": 0,
+            "high_impact": 0,
+            "cb_batch": 0,
+            "total": 0,
+            "impact_score": 0.0,
+        })
+        srec["total"] += 1
+        srec["impact_score"] += pts
+        if is_res:
+            srec["resolved"] += 1
+        else:
+            srec["open"] += 1
+        if is_hi:
+            srec["high_impact"] += 1
+        if is_cb:
+            srec["cb_batch"] += 1
+
+        # Weekly trends
+        wk = _week_key(_row_date(r))
+        if wk:
+            wrec = by_week.setdefault(wk, {
+                "week": wk,
+                "total": 0,
+                "resolved": 0,
+                "high_impact": 0,
+                "cb_batch": 0,
+                "my_total": 0,
+                "my_resolved": 0,
+                "my_impact": 0.0,
+                "peer_impact_sum": 0.0,
+                "_peer_agents": set(),
+            })
+            wrec["total"] += 1
+            if is_res:
+                wrec["resolved"] += 1
+            if is_hi:
+                wrec["high_impact"] += 1
+            if is_cb:
+                wrec["cb_batch"] += 1
+            if is_me:
+                wrec["my_total"] += 1
+                if is_res:
+                    wrec["my_resolved"] += 1
+                wrec["my_impact"] += pts
+            elif norm_a not in ("unassigned", "none", ""):
+                wrec["peer_impact_sum"] += pts
+                wrec["_peer_agents"].add(norm_a)
+
+    # Finalize agent metrics
+    for a in by_agent.values():
+        tot = max(1, a["total"])
+        a["impact_score"] = round(a["impact_score"], 1)
+        a["resolved_impact_score"] = round(a["resolved_impact_score"], 1)
+        a["cb_pct"] = round((a["cb_batch"] / tot) * 100, 1)
+        a["high_impact_pct"] = round((a["high_impact"] / tot) * 100, 1)
+        a["campuses_covered"] = len(a.pop("_sites", set()))
+        cats = a.get("categories") or {}
+        top_cat = max(cats.items(), key=lambda kv: kv[1])[0] if cats else "general_field"
+        a["top_category"] = CATEGORY_LABELS.get(top_cat, top_cat)
 
     me_row = by_agent.get("me") or {
         "display_name": "You", "is_me": True, "in_zone": True, "scope": "me",
-        "total": 0, "open": 0, "resolved": 0, "waiting": 0, "high_impact": 0, "cb_batch": 0,
+        "total": 0, "open": 0, "resolved": 0, "waiting": 0, "high_impact": 0,
+        "cb_batch": 0, "standard_field": 0, "impact_score": 0.0,
+        "resolved_impact_score": 0.0, "cb_pct": 0.0, "high_impact_pct": 0.0,
+        "campuses_covered": 0, "top_category": "-", "categories": {},
     }
     named_agents = [a for k, a in by_agent.items() if k not in ("unassigned", "none", "")]
     zone_peers = [a for a in named_agents if a["in_zone"] and not a["is_me"]]
@@ -282,16 +581,66 @@ def build_metrics_summary(
     def _avg(group_rows: list[dict[str, Any]], field: str) -> float:
         if not group_rows:
             return 0.0
-        return round(sum(int(x.get(field) or 0) for x in group_rows) / len(group_rows), 1)
+        return round(sum(float(x.get(field) or 0) for x in group_rows) / len(group_rows), 1)
 
     leaderboard = sorted(
         named_agents,
-        key=lambda x: (-x["resolved"], -x["total"], x["display_name"]),
+        key=lambda x: (-x["impact_score"], -x["resolved"], -x["total"], x["display_name"]),
     )
+
+    tracked_total = sum(c["total"] for c in by_cat.values()) or 1
+    category_breakdown = sorted(
+        [
+            {
+                **c,
+                "impact_score": round(c["impact_score"], 1),
+                "pct": round((c["total"] / tracked_total) * 100, 1),
+            }
+            for c in by_cat.values()
+        ],
+        key=lambda x: (-x["total"], x["label"]),
+    )
+
+    zone_breakdown = sorted(
+        [
+            {
+                **z,
+                "impact_score": round(z["impact_score"], 1),
+                "cb_pct": round((z["cb_batch"] / max(1, z["total"])) * 100, 1),
+            }
+            for z in by_zone.values()
+        ],
+        key=lambda x: (-x["impact_score"], -x["total"], x["zone"]),
+    )
+
     site_breakdown = sorted(
-        [{"site": k, **v} for k, v in by_site.items()],
-        key=lambda x: (-x["open"], -x["total"], x["site"]),
+        [
+            {
+                **s,
+                "impact_score": round(s["impact_score"], 1),
+                "cb_pct": round((s["cb_batch"] / max(1, s["total"])) * 100, 1),
+            }
+            for s in by_site.values()
+        ],
+        key=lambda x: (-x["impact_score"], -x["open"], -x["total"], x["site"]),
     )
+
+    weekly_trends = []
+    for wk in sorted(by_week.keys())[-12:]:
+        w = by_week[wk]
+        p_cnt = len(w.pop("_peer_agents", set()))
+        weekly_trends.append({
+            "week": w["week"],
+            "total": w["total"],
+            "resolved": w["resolved"],
+            "high_impact": w["high_impact"],
+            "cb_batch": w["cb_batch"],
+            "cb_pct": round((w["cb_batch"] / max(1, w["total"])) * 100, 1),
+            "my_total": w["my_total"],
+            "my_resolved": w["my_resolved"],
+            "my_impact": round(w["my_impact"], 1),
+            "peer_avg_impact": round(w["peer_impact_sum"] / p_cnt, 1) if p_cnt else 0.0,
+        })
 
     return {
         "ok": True,
@@ -300,8 +649,11 @@ def build_metrics_summary(
         "updated_at": ledger.get("updated_at") or "Not synced yet",
         "peer_group_label": peer_label,
         "zone_team_label": zone_label,
+        "impact_weights": weights,
         "ledger_total_tickets": len(all_rows),
         "window_tickets": len(rows),
+        "window_cb_pct": round((win_cb_total / max(1, len(rows))) * 100, 1),
+        "window_high_impact_pct": round((win_hi_total / max(1, len(rows))) * 100, 1),
         "me": me_row,
         "zone_peer_count": len(zone_peers),
         "all_peer_count": len(all_peers),
@@ -310,15 +662,24 @@ def build_metrics_summary(
             "open": _avg(zone_peers, "open"),
             "resolved": _avg(zone_peers, "resolved"),
             "high_impact": _avg(zone_peers, "high_impact"),
+            "impact_score": _avg(zone_peers, "impact_score"),
+            "cb_pct": _avg(zone_peers, "cb_pct"),
+            "campuses_covered": _avg(zone_peers, "campuses_covered"),
         },
         "peer_tier_avg": {
             "total": _avg(all_peers, "total"),
             "open": _avg(all_peers, "open"),
             "resolved": _avg(all_peers, "resolved"),
             "high_impact": _avg(all_peers, "high_impact"),
+            "impact_score": _avg(all_peers, "impact_score"),
+            "cb_pct": _avg(all_peers, "cb_pct"),
+            "campuses_covered": _avg(all_peers, "campuses_covered"),
         },
-        "leaderboard": leaderboard[:25],
-        "site_breakdown": site_breakdown[:20],
+        "leaderboard": leaderboard[:30],
+        "category_breakdown": category_breakdown,
+        "zone_breakdown": zone_breakdown,
+        "site_breakdown": site_breakdown[:40],
+        "weekly_trends": weekly_trends,
     }
 
 
@@ -504,7 +865,6 @@ def _record_pd_doc_text(
 
 def suggest_recent_wins(profile_dir: pathlib.Path) -> list[dict[str, str]]:
     wins: list[dict[str, str]] = []
-    # 1. Completed tickets in daily state
     st = eng.load_state(profile_dir)
     checked = set(st.get("checked_ids") or [])
     for t in st.get("tickets", []):
@@ -515,7 +875,6 @@ def suggest_recent_wins(profile_dir: pathlib.Path) -> list[dict[str, str]]:
                 "source": "dispatch_ticket",
                 "note": f"Resolved field ticket #{tid} ({t.get('site', 'Site')}): {subj[:110]}",
             })
-    # 2. Generated / Published KB Studio articles
     for art in kbs.list_ready_to_publish(profile_dir)[:8]:
         wins.append({
             "source": "kb_studio",
@@ -619,8 +978,9 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
     matched_site = ""
     match_method = "none"
     if raw_site:
-        matched_site = eng.match_site(raw_site, zone_cfg)
-        if matched_site:
+        cand = eng.match_site(raw_site, zone_cfg)
+        if cand and cand != "Unmapped / District":
+            matched_site = cand
             match_method = "name"
 
     if not matched_site and payload.get("lat") is not None and payload.get("lon") is not None:
@@ -681,7 +1041,11 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
     }
 
 
-def build_insights_overview(profile_dir: pathlib.Path, safe_screen: bool = True) -> dict[str, Any]:
+def build_insights_overview(
+    profile_dir: pathlib.Path,
+    safe_screen: bool = True,
+    days_window: int = 30,
+) -> dict[str, Any]:
     zone_cfg = eng.load_zone_config(profile_dir)
     st = eng.load_state(profile_dir)
     today_iso = datetime.date.today().isoformat()
@@ -693,7 +1057,7 @@ def build_insights_overview(profile_dir: pathlib.Path, safe_screen: bool = True)
 
     return {
         "ok": True,
-        "metrics": build_metrics_summary(profile_dir, safe_screen=safe_screen),
+        "metrics": build_metrics_summary(profile_dir, safe_screen=safe_screen, days_window=days_window),
         "pd": {
             **load_pd_state(profile_dir),
             "recent_wins": suggest_recent_wins(profile_dir),

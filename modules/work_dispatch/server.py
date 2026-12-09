@@ -489,7 +489,11 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 return
             if route == "/api/insights/overview":
                 safe = (qs.get("safe") or ["1"])[0] != "0"
-                self._send_json(200, pc.build_insights_overview(profile_dir, safe_screen=safe))
+                try:
+                    days_w = max(1, min(3650, int((qs.get("days") or ["30"])[0])))
+                except ValueError:
+                    days_w = 30
+                self._send_json(200, pc.build_insights_overview(profile_dir, safe_screen=safe, days_window=days_w))
                 return
             if route in ("/kb", "/kb/"):
                 raw = kbu.KB_STUDIO_HTML.encode("utf-8")

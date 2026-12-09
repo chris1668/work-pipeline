@@ -194,8 +194,11 @@ def is_in_zone(ticket: dict[str, Any], zone_cfg: dict[str, Any]) -> bool:
     for g in zone_cfg.get("freshservice_group_matches", []):
         if g.lower() in grp:
             return True
-    if match_site(f"{ticket.get('site', '')} {ticket.get('subject', '')}", zone_cfg) != "Unmapped / District":
-        return True
+    matched = match_site(f"{ticket.get('site', '')} {ticket.get('subject', '')}", zone_cfg)
+    if matched != "Unmapped / District":
+        site_meta = (zone_cfg.get("sites") or {}).get(matched) or {}
+        if site_meta.get("in_primary_zone", True):
+            return True
     return False
 
 

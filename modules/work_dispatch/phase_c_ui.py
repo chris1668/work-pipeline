@@ -1,4 +1,4 @@
-"""Phase C Web UI: MCS 1 / Zone Ticket Metrics, Personal Development Tracker & Android Geofence Hub."""
+"""Phase C.2 Web UI: Impact-Weighted Ticket Metrics, Ticket-Type Mix, PD Tracker & Android Geofence Hub."""
 from __future__ import annotations
 
 from modules.work_kb.studio_ui import build_unified_nav
@@ -10,40 +10,46 @@ INSIGHTS_HTML = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Metrics, PD &amp; Geofence — WorkPipeline</title>
 <style>
-:root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+:root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--purple:#a371f7}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
 header.subhdr{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 h1{margin:0;font-size:1.15rem}
 h3{margin:0 0 8px 0;font-size:0.98rem}
 .muted{color:var(--muted);font-size:0.84rem}
-main{padding:14px 16px 44px;max-width:1360px;margin:0 auto}
+main{padding:14px 16px 44px;max-width:1400px;margin:0 auto}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:0.84rem;font-weight:600}
+.btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:6px 11px;border-radius:6px;cursor:pointer;font-size:0.82rem;font-weight:600}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 .btn.ok{background:rgba(63,185,80,.2);border-color:var(--ok);color:#56d364}
+.btn.active-pill{background:rgba(88,166,255,.22);border-color:var(--accent);color:#79c0ff}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .tab-btn{background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
 .tab-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 .pane{display:none}.pane.active{display:block}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px}
-.kpi .val{font-size:1.55rem;font-weight:800;color:#79c0ff}
+.kpi .val{font-size:1.45rem;font-weight:800;color:#79c0ff}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:920px){.split{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse;font-size:0.85rem}
-th,td{padding:8px;border-bottom:1px solid var(--border);text-align:left}
-th{color:var(--muted);font-weight:600}
-.bar-wrap{background:#0b0f16;border:1px solid var(--border);border-radius:6px;height:10px;overflow:hidden;min-width:90px}
+@media(max-width:960px){.split{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:0.84rem}
+th,td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left}
+th{color:var(--muted);font-weight:600;white-space:nowrap}
+.bar-wrap{background:#0b0f16;border:1px solid var(--border);border-radius:6px;height:11px;overflow:hidden;min-width:96px;display:flex}
+.seg-hi{background:#f85149;height:100%}
+.seg-std{background:#58a6ff;height:100%}
+.seg-cb{background:#d29922;height:100%}
 .bar-fill{height:100%;background:var(--accent)}
-.bar-fill.me{background:var(--ok)}
-.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:0.74rem;font-weight:700}
+.legend{display:flex;gap:12px;font-size:0.78rem;color:var(--muted);flex-wrap:wrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.badge{display:inline-block;padding:2px 7px;border-radius:12px;font-size:0.73rem;font-weight:700}
 .badge.ok{background:rgba(63,185,80,.18);color:#56d364;border:1px solid var(--ok)}
 .badge.info{background:rgba(88,166,255,.16);color:#79c0ff;border:1px solid var(--accent)}
 .badge.warn{background:rgba(210,153,34,.2);color:#e3b341;border:1px solid var(--warn)}
-input[type=text],input[type=date],select,textarea{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:0.85rem}
+.badge.hot{background:rgba(248,81,73,.18);color:#ff7b72;border:1px solid var(--bad)}
+input[type=text],input[type=date],select,textarea{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:0.84rem}
 textarea{width:100%;font-family:Consolas,monospace}
 .goal-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px}
 pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:0.82rem;overflow:auto}
@@ -58,6 +64,12 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
     <div class="muted" id="ins-meta">Loading workspace...</div>
   </div>
   <div class="row">
+    <select id="days-window" onchange="loadInsights()" title="Metrics time window">
+      <option value="7">Last 7 days</option>
+      <option value="30" selected>Last 30 days</option>
+      <option value="90">Last 90 days</option>
+      <option value="365">Last 1 year</option>
+    </select>
     <button class="btn" id="safe-btn" onclick="toggleSafe()">Safe Screen: ON</button>
     <button class="btn primary" onclick="loadInsights()">Refresh</button>
   </div>
@@ -65,7 +77,7 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
 
 <main>
   <div class="tabs">
-    <button class="tab-btn active" onclick="openPane('metrics', this)">1. Ticket Metrics (You vs. Zone &amp; Peers)</button>
+    <button class="tab-btn active" onclick="openPane('metrics', this)">1. Ticket Metrics &amp; Mix (Impact vs. Volume)</button>
     <button class="tab-btn" onclick="openPane('pd', this)">2. Personal Development (PD) Tracker</button>
     <button class="tab-btn" onclick="openPane('geo', this)">3. Android Geofence Webhook (Tasker / OwnTracks)</button>
   </div>
@@ -74,18 +86,56 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
   <section id="pane-metrics" class="pane active">
     <div class="kpi-grid" id="metrics-kpis"></div>
 
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <div>
+          <h3 id="lb-title" style="margin-bottom:2px">Impact-Weighted Peer Leaderboard</h3>
+          <div class="muted" id="lb-sub"></div>
+        </div>
+        <div class="row">
+          <span class="muted">Sort by:</span>
+          <button class="btn active-pill" id="sort-impact" onclick="setSort('impact_score')">Impact Pts</button>
+          <button class="btn" id="sort-resolved" onclick="setSort('resolved')">Resolved</button>
+          <button class="btn" id="sort-hi" onclick="setSort('high_impact')">P0/P1 Hot</button>
+          <button class="btn" id="sort-total" onclick="setSort('total')">Raw Volume</button>
+        </div>
+      </div>
+      <div class="legend" style="margin-bottom:8px">
+        <span><span class="dot" style="background:#f85149"></span>P0/P1 Hot Classroom/Outage</span>
+        <span><span class="dot" style="background:#58a6ff"></span>Standard Field / Staff / AV / Net</span>
+        <span><span class="dot" style="background:#d29922"></span>Chromebook Batch Repair</span>
+        <span id="weights-note" class="muted"></span>
+      </div>
+      <div id="lb-table" class="muted" style="overflow-x:auto">Loading...</div>
+    </div>
+
     <div class="split">
       <div class="card">
-        <div class="row" style="margin-bottom:8px">
-          <h3 id="lb-title">Peer Comparison Leaderboard (30d Ledger)</h3>
-          <span class="muted" id="lb-sub"></span>
-        </div>
-        <div id="lb-table" class="muted">Loading...</div>
+        <h3>Ticket Type Mix (Chromebooks vs. Field Fires)</h3>
+        <div id="cat-table" class="muted">Loading...</div>
       </div>
 
       <div class="card">
-        <h3>Zone Workload by Site</h3>
-        <div id="site-table" class="muted">Loading...</div>
+        <h3>Feeder Zone / Team Breakdown</h3>
+        <div id="zone-table" class="muted">Loading...</div>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="card">
+        <h3>Weekly Trends Over Time</h3>
+        <div id="week-table" class="muted" style="overflow-x:auto">Loading...</div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="margin-bottom:8px">
+          <h3 style="margin:0">Workload by School / Site</h3>
+          <div class="row">
+            <button class="btn active-pill" id="site-filter-primary" onclick="setSiteFilter(true)">Primary Zone</button>
+            <button class="btn" id="site-filter-all" onclick="setSiteFilter(false)">All District</button>
+          </div>
+        </div>
+        <div id="site-table" class="muted" style="max-height:360px;overflow-y:auto">Loading...</div>
       </div>
     </div>
 
@@ -95,11 +145,11 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
         <input type="file" id="csv-file" accept=".csv,.tsv,.txt" onchange="uploadCsvFile(this.files)">
       </div>
       <div class="muted" style="margin-bottom:8px">
-        Browser tabs sync automatically whenever you view Freshservice lists. To load full 30-day MCS 1 / Zone resolved metrics, export a filtered ticket CSV from Freshservice and upload or paste it below.
+        Browser tabs sync automatically whenever you view Freshservice lists. To track multi-week peer trends and Chromebook vs. Hot ticket mix across your team, export a ticket CSV (including Subject, Agent, Group, Location, Status, Priority, Created/Resolved Time) and upload or paste it below.
       </div>
-      <textarea id="csv-paste" rows="4" placeholder="Paste Freshservice CSV/TSV rows here (Ticket ID, Subject, Agent, Group, Location, Status, Priority)..."></textarea>
+      <textarea id="csv-paste" rows="4" placeholder="Paste Freshservice CSV/TSV rows here (Ticket ID, Subject, Agent, Group, Location, Status, Priority, Created Time, Resolved Time)..."></textarea>
       <div class="row" style="margin-top:8px">
-        <span class="muted">Stored strictly locally in gitignored <code>metrics_ledger.json</code>.</span>
+        <span class="muted">Stored strictly locally in gitignored <code>metrics_ledger.json</code> (category tags only — raw subjects are not persisted).</span>
         <button class="btn primary" onclick="importCsvText()">Import CSV Rows</button>
       </div>
     </div>
@@ -175,15 +225,12 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
         <h3>Tasker / OwnTracks Webhook Setup</h3>
         <div class="muted" style="margin-bottom:8px">
           Webhook Endpoint: <code id="geo-url"></code><br>
-          Token Status: <strong id="geo-tok-hint"></strong> (run <code>work_cli.py dispatch geo-token --show</code> locally on DESKTOP to view/copy the full token — never exposed in browser HTML).
+          Token Status: <strong id="geo-tok-hint"></strong> (run <code>work_cli.py dispatch geo-token --show</code> locally to view/copy the full token).
         </div>
         <div class="muted"><strong>Tasker HTTP Request (POST JSON):</strong></div>
         <pre class="box" id="tasker-snippet"></pre>
         <div class="muted"><strong>OwnTracks HTTP Mode:</strong></div>
         <pre class="box" id="owntracks-snippet"></pre>
-        <div class="muted">
-          <strong>Recommended Android Transport:</strong> Use Tailscale (<code>tailscale serve</code> on DESKTOP -> zero Cloudflare OTP friction, stays 100% private) OR add a Cloudflare Access Service Token policy for <code>/api/location/geofence</code>.
-        </div>
       </div>
 
       <div class="card">
@@ -198,6 +245,8 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
 
 <script>
 let SAFE_SCREEN = true;
+let SORT_KEY = 'impact_score';
+let PRIMARY_SITES_ONLY = true;
 let DATA = null;
 
 function esc(s){return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -222,12 +271,26 @@ function toggleSafe(){
   document.getElementById('safe-btn').textContent = 'Safe Screen: ' + (SAFE_SCREEN ? 'ON' : 'OFF');
   loadInsights();
 }
+function setSort(key){
+  SORT_KEY = key;
+  ['impact','resolved','hi','total'].forEach(id => document.getElementById('sort-'+id).classList.remove('active-pill'));
+  const map = {impact_score:'impact', resolved:'resolved', high_impact:'hi', total:'total'};
+  document.getElementById('sort-'+(map[key]||'impact')).classList.add('active-pill');
+  if(DATA && DATA.metrics) renderLeaderboard(DATA.metrics);
+}
+function setSiteFilter(primaryOnly){
+  PRIMARY_SITES_ONLY = primaryOnly;
+  document.getElementById('site-filter-primary').classList.toggle('active-pill', primaryOnly);
+  document.getElementById('site-filter-all').classList.toggle('active-pill', !primaryOnly);
+  if(DATA && DATA.metrics) renderSites(DATA.metrics);
+}
 
 async function loadInsights(){
-  DATA = await api('/api/insights/overview?safe=' + (SAFE_SCREEN ? '1' : '0'));
+  const days = document.getElementById('days-window').value || '30';
+  DATA = await api(`/api/insights/overview?safe=${SAFE_SCREEN ? '1' : '0'}&days=${encodeURIComponent(days)}`);
   const m = DATA.metrics || {};
   document.getElementById('ins-meta').textContent =
-    `Ledger: ${m.ledger_total_tickets||0} tickets • Zone: ${m.zone_team_label||''} • Peer Tier: ${m.peer_group_label||''} • Active Site: ${(DATA.geofence||{}).current_site || 'None'}`;
+    `Ledger: ${m.ledger_total_tickets||0} tickets (${days}d window: ${m.window_tickets||0}) • Zone: ${m.zone_team_label||''} • Peer Tier: ${m.peer_group_label||''} • Active Site: ${(DATA.geofence||{}).current_site || 'None'}`;
   renderMetrics(m);
   renderPd(DATA.pd || {});
   renderGeo(DATA.geofence || {});
@@ -237,29 +300,131 @@ function renderMetrics(m){
   const me = m.me || {};
   const za = m.zone_avg || {};
   const pa = m.peer_tier_avg || {};
-  document.getElementById('metrics-kpis').innerHTML = `
-    <div class="kpi"><div class="muted">Your Open / Resolved (30d)</div><div class="val">${me.open||0} / ${me.resolved||0}</div><div class="muted">High-impact P0/P1: ${me.high_impact||0}</div></div>
-    <div class="kpi"><div class="muted">${esc(m.zone_team_label||'Zone')} Peer Avg</div><div class="val">${za.open||0} / ${za.resolved||0}</div><div class="muted">Across ${m.zone_peer_count||0} zone peer(s)</div></div>
-    <div class="kpi"><div class="muted">${esc(m.peer_group_label||'Peer Tier')} Avg</div><div class="val">${pa.open||0} / ${pa.resolved||0}</div><div class="muted">Across ${m.all_peer_count||0} peer(s)</div></div>
-    <div class="kpi"><div class="muted">Total Tracked (30d Window)</div><div class="val">${m.window_tickets||0}</div><div class="muted">Updated: ${esc(m.updated_at)}</div></div>`;
+  const w = m.impact_weights || {};
+  document.getElementById('weights-note').textContent =
+    `Weights: P0=${w.P0||4} | P1=${w.P1||3} | P2=${w.P2||1.5} | CB/P3=${w.chromebook_batch||0.75}`;
 
-  const lb = m.leaderboard || [];
-  document.getElementById('lb-sub').textContent = SAFE_SCREEN ? 'Safe Screen: peer names anonymized' : 'Full names visible';
+  document.getElementById('metrics-kpis').innerHTML = `
+    <div class="kpi">
+      <div class="muted">Your Impact Score (${m.days_window||30}d)</div>
+      <div class="val">${me.impact_score||0} pts</div>
+      <div class="muted">Open/Res: ${me.open||0}/${me.resolved||0} • P0/P1: ${me.high_impact_pct||0}% • CB: ${me.cb_pct||0}% • ${me.campuses_covered||0} site(s)</div>
+    </div>
+    <div class="kpi">
+      <div class="muted">${esc(m.zone_team_label||'Zone')} Peer Avg</div>
+      <div class="val">${za.impact_score||0} pts</div>
+      <div class="muted">Open/Res: ${za.open||0}/${za.resolved||0} • CB: ${za.cb_pct||0}% • ${m.zone_peer_count||0} peer(s)</div>
+    </div>
+    <div class="kpi">
+      <div class="muted">${esc(m.peer_group_label||'Peer Tier')} Avg</div>
+      <div class="val">${pa.impact_score||0} pts</div>
+      <div class="muted">Open/Res: ${pa.open||0}/${pa.resolved||0} • CB: ${pa.cb_pct||0}% • ${m.all_peer_count||0} peer(s)</div>
+    </div>
+    <div class="kpi">
+      <div class="muted">Window Ticket Mix (${m.window_tickets||0} tickets)</div>
+      <div class="val">${m.window_high_impact_pct||0}% Hot / ${m.window_cb_pct||0}% CB</div>
+      <div class="muted">Updated: ${esc(m.updated_at)}</div>
+    </div>`;
+
+  renderLeaderboard(m);
+  renderCategories(m);
+  renderZones(m);
+  renderWeeks(m);
+  renderSites(m);
+}
+
+function renderLeaderboard(m){
+  const lb = [...(m.leaderboard || [])];
+  lb.sort((a,b) => (b[SORT_KEY]||0) - (a[SORT_KEY]||0) || (b.impact_score||0) - (a.impact_score||0) || String(a.display_name).localeCompare(String(b.display_name)));
+  document.getElementById('lb-sub').textContent =
+    (SAFE_SCREEN ? 'Safe Screen ON (peer names anonymized)' : 'Full names visible') + ` • Sorted by ${SORT_KEY.replace('_',' ')}`;
   const maxTot = Math.max(1, ...lb.map(x => x.total || 0));
   document.getElementById('lb-table').innerHTML = lb.length ? `
-    <table><thead><tr><th>Tech</th><th>Scope</th><th>Open</th><th>Resolved</th><th>P0/P1</th><th>Volume</th></tr></thead><tbody>
-    ${lb.map(a => `<tr>
-      <td><strong>${esc(a.display_name)}</strong></td>
-      <td><span class="badge ${a.is_me?'ok':(a.in_zone?'info':'warn')}">${a.is_me?'YOU':(a.in_zone?'Zone':'Peer')}</span></td>
-      <td>${a.open}</td><td>${a.resolved}</td><td>${a.high_impact}</td>
-      <td><div class="bar-wrap"><div class="bar-fill ${a.is_me?'me':''}" style="width:${Math.round((a.total/maxTot)*100)}%"></div></div></td>
-    </tr>`).join('')}</tbody></table>` : '<div class="muted">Sync Freshservice or import a CSV export to populate peer metrics.</div>';
+    <table>
+      <thead><tr><th>Tech</th><th>Scope</th><th>Impact Pts</th><th>Open / Res</th><th>P0/P1</th><th>CB %</th><th>Sites</th><th>Top Category</th><th>Ticket Mix</th></tr></thead>
+      <tbody>
+      ${lb.map(a => {
+        const tot = Math.max(1, a.total || 0);
+        const scale = (a.total / maxTot) * 100;
+        const pHi = ((a.high_impact || 0) / tot) * scale;
+        const pStd = ((a.standard_field || 0) / tot) * scale;
+        const pCb = ((a.cb_batch || 0) / tot) * scale;
+        const cbBadge = a.cb_pct >= 60 ? 'warn' : (a.cb_pct > 0 ? 'info' : 'ok');
+        return `<tr>
+          <td><strong>${esc(a.display_name)}</strong></td>
+          <td><span class="badge ${a.is_me?'ok':(a.in_zone?'info':'warn')}">${a.is_me?'YOU':(a.in_zone?'Zone':'Peer')}</span></td>
+          <td><strong>${a.impact_score||0}</strong></td>
+          <td>${a.open} / ${a.resolved}</td>
+          <td>${a.high_impact} <span class="muted">(${a.high_impact_pct||0}%)</span></td>
+          <td><span class="badge ${cbBadge}">${a.cb_pct||0}%</span></td>
+          <td>${a.campuses_covered||0}</td>
+          <td class="muted">${esc(a.top_category||'-')}</td>
+          <td>
+            <div class="bar-wrap" title="Hot: ${a.high_impact||0} | Field: ${a.standard_field||0} | CB: ${a.cb_batch||0}">
+              <div class="seg-hi" style="width:${pHi.toFixed(1)}%"></div>
+              <div class="seg-std" style="width:${pStd.toFixed(1)}%"></div>
+              <div class="seg-cb" style="width:${pCb.toFixed(1)}%"></div>
+            </div>
+          </td>
+        </tr>`;
+      }).join('')}
+      </tbody>
+    </table>` : '<div class="muted">Sync Freshservice or import a CSV export to populate peer metrics.</div>';
+}
 
-  const sb = m.site_breakdown || [];
+function renderCategories(m){
+  const cats = m.category_breakdown || [];
+  document.getElementById('cat-table').innerHTML = cats.length ? `
+    <table><thead><tr><th>Category</th><th>Count</th><th>Share</th><th>Resolved</th><th>Impact Pts</th></tr></thead><tbody>
+    ${cats.map(c => `<tr>
+      <td><strong>${esc(c.label)}</strong></td>
+      <td>${c.total}</td>
+      <td><div class="row" style="gap:6px;justify-content:flex-start"><span>${c.pct}%</span><div class="bar-wrap" style="min-width:64px;flex:1"><div class="bar-fill" style="width:${c.pct}%;background:${c.category==='chromebook_batch'?'#d29922':(c.category==='classroom_av_hot'?'#f85149':'#58a6ff')}"></div></div></div></td>
+      <td>${c.resolved}</td>
+      <td>${c.impact_score}</td>
+    </tr>`).join('')}</tbody></table>` : '<div class="muted">No categorized tickets recorded yet.</div>';
+}
+
+function renderZones(m){
+  const zs = m.zone_breakdown || [];
+  document.getElementById('zone-table').innerHTML = zs.length ? `
+    <table><thead><tr><th>Feeder / Zone</th><th>Open / Res</th><th>P0/P1</th><th>CB %</th><th>Impact Pts</th></tr></thead><tbody>
+    ${zs.map(z => `<tr>
+      <td><strong>${esc(z.zone)}</strong></td>
+      <td>${z.open} / ${z.resolved}</td>
+      <td>${z.high_impact}</td>
+      <td>${z.cb_pct}%</td>
+      <td><strong>${z.impact_score}</strong></td>
+    </tr>`).join('')}</tbody></table>` : '<div class="muted">No feeder zone counts recorded yet.</div>';
+}
+
+function renderWeeks(m){
+  const wks = m.weekly_trends || [];
+  document.getElementById('week-table').innerHTML = wks.length ? `
+    <table><thead><tr><th>Week</th><th>Total / Res</th><th>P0/P1</th><th>CB %</th><th>Your Pts</th><th>Peer Avg Pts</th></tr></thead><tbody>
+    ${wks.map(w => `<tr>
+      <td><code>${esc(w.week)}</code></td>
+      <td>${w.total} / ${w.resolved}</td>
+      <td>${w.high_impact}</td>
+      <td>${w.cb_pct}%</td>
+      <td><strong style="color:#56d364">${w.my_impact}</strong></td>
+      <td class="muted">${w.peer_avg_impact}</td>
+    </tr>`).join('')}</tbody></table>` : '<div class="muted">Import multi-week Freshservice CSV exports or sync over time to build weekly trends.</div>';
+}
+
+function renderSites(m){
+  const allSites = m.site_breakdown || [];
+  const sb = PRIMARY_SITES_ONLY ? allSites.filter(s => s.in_primary_zone) : allSites;
   document.getElementById('site-table').innerHTML = sb.length ? `
-    <table><thead><tr><th>Site</th><th>Open</th><th>Resolved</th><th>P0/P1</th><th>Total</th></tr></thead><tbody>
-    ${sb.map(s => `<tr><td>${esc(s.site)}</td><td>${s.open}</td><td>${s.resolved}</td><td>${s.high_impact}</td><td>${s.total}</td></tr>`).join('')}
-    </tbody></table>` : '<div class="muted">No site ticket counts recorded yet.</div>';
+    <table><thead><tr><th>Site</th><th>Zone</th><th>Open / Res</th><th>P0/P1</th><th>CB %</th><th>Pts</th></tr></thead><tbody>
+    ${sb.map(s => `<tr>
+      <td>${esc(s.site)}</td>
+      <td><span class="badge ${s.in_primary_zone?'info':'warn'}">${esc(s.zone||'Unmapped')}</span></td>
+      <td>${s.open} / ${s.resolved}</td>
+      <td>${s.high_impact}</td>
+      <td>${s.cb_pct}%</td>
+      <td><strong>${s.impact_score}</strong></td>
+    </tr>`).join('')}</tbody></table>` : '<div class="muted">No matching site ticket counts in this filter.</div>';
 }
 
 async function importCsvText(){
@@ -414,13 +579,13 @@ function renderGeo(g){
   const sampleSite = (g.sites && g.sites[0]) || 'North High School';
   document.getElementById('tasker-snippet').textContent =
 `URL: ${g.webhook_url}
-Headers: Content-Type: application/json | X-Geo-Token: <GEO_TOKEN>
+Headers: User-Agent: Mozilla/5.0 | Content-Type: application/json | X-Geo-Token: <GEO_TOKEN>
 Body: {"site": "${sampleSite}", "event": "enter"}`;
   document.getElementById('owntracks-snippet').textContent =
 `Mode: HTTP
 URL: ${g.webhook_url}
 Auth: Username=phone | Password=<GEO_TOKEN>
-Regions: Name each OwnTracks Region after the exact school name (e.g. "${sampleSite}")`;
+Regions: Import exported .otrw public school regions`;
 
   const evs = g.events || [];
   document.getElementById('geo-events').innerHTML = evs.length ? `

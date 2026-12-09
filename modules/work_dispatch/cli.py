@@ -263,7 +263,24 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
         gleave = pc.handle_geofence_event(tmp_prof, {"_type": "transition", "event": "leave", "desc": "Oak Middle School"})
         assert gleave["action"] == "cleared_current_site" and gleave["current_site"] == "", f"Geofence leave failed: {gleave}"
 
-    print("[SELFTEST PASS] Phase A+B+C OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
+        # 6. Phase C.2 Impact-Weighted Mix, Chromebook % & Weekly/Zone Trends
+        csv_mix = (
+            "Ticket ID,Subject,Agent,Group,Location,Status,Priority,Created Time,Resolved Time\n"
+            "3001,Projector Miracast down in classroom,Alex Tech,Zone A,North High School,Resolved,High,2026-12-01,2026-12-01\n"
+            "3002,Wi-Fi AP offline in gym,Alex Tech,Zone A,Oak Middle School,Closed,High,2026-12-02,2026-12-02\n"
+            "3003,Chromebook cracked screen,Peer CB Tech,Zone A,Oak Middle School,Resolved,Low,2026-12-01,2026-12-01\n"
+            "3004,Chromebook missing key,Peer CB Tech,Zone A,Oak Middle School,Resolved,Low,2026-12-02,2026-12-02\n"
+            "3005,Chromebook broken hinge,Peer CB Tech,Zone A,Oak Middle School,Resolved,Low,2026-12-03,2026-12-03\n"
+        )
+        imp2 = pc.import_metrics_csv(tmp_prof, csv_mix)
+        assert imp2["ok"] and imp2["imported_rows"] == 5, "Phase C.2 mix CSV import failed!"
+        m2 = pc.build_metrics_summary(tmp_prof, safe_screen=False, days_window=90)
+        cb_agent = next((a for a in m2["leaderboard"] if a["display_name"] == "Peer CB Tech"), None)
+        assert cb_agent and cb_agent["cb_pct"] == 100.0, f"Expected 100% CB mix for Peer CB Tech: {cb_agent}"
+        assert m2["me"]["impact_score"] > cb_agent["impact_score"], "High-impact rescues should outscore batch CB repairs!"
+        assert len(m2["category_breakdown"]) >= 2 and len(m2["weekly_trends"]) >= 1, "Category/weekly breakdowns missing!"
+
+    print("[SELFTEST PASS] Phase A+B+C.2 OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:
@@ -349,7 +366,7 @@ def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib
     elif cmd == "metrics":
         m = pc.build_metrics_summary(prof_dir, safe_screen=True)
         print(f"[METRICS | {m['zone_team_label']} vs {m['peer_group_label']} | 30d]")
-        print(f"  You: Open={m['me']['open']} Resolved={m['me']['resolved']} HighImpact={m['me']['high_impact']}")
+        print(f"  You: ImpactPts={m['me'].get('impact_score',0)} Open={m['me']['open']} Resolved={m['me']['resolved']} HighImpact={m['me']['high_impact']} CB%={m['me'].get('cb_pct',0)}%")
         print(f"  Zone Peer Avg ({m['zone_peer_count']}): Open={m['zone_avg']['open']} Resolved={m['zone_avg']['resolved']}")
         print(f"  {m['peer_group_label']} Avg ({m['all_peer_count']}): Open={m['peer_tier_avg']['open']} Resolved={m['peer_tier_avg']['resolved']}")
 

@@ -63,7 +63,14 @@
       "zone a",
       "tier 1",
       "field"
-    ]
+    ],
+    "impact_weights": {
+      "P0": 4.0,
+      "P1": 3.0,
+      "P2": 1.5,
+      "P3": 0.75,
+      "chromebook_batch": 0.75
+    }
   },
   "geofence": {
     "default_radius_m": 250
