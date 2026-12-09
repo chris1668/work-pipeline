@@ -12,6 +12,8 @@ import tempfile
 from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
 from modules.work_dispatch import server as srv
+from modules.work_kb import studio as kbs
+from modules.work_kb import studio_ui as kbu
 
 
 def _send_signal_brief(text: str) -> bool:
@@ -215,7 +217,26 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
         plan2 = eng.build_daily_plan(tmp_prof, safe_screen=True)
         assert plan2["site_cards"][0]["site"] == "Oak Middle School", "Completed site should drop behind remaining open high-impact site!"
 
-    print("[SELFTEST PASS] Phase A OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
+        # 4. Phase B KB Studio & Unified Nav checks
+        art_dir = tmp_prof / "work_kb" / "outputs" / "001_demo-guide_external"
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "freshservice_paste.html").write_text("<h2>Steps</h2><ol><li>Open Settings.</li></ol>", encoding="utf-8")
+        (art_dir / "privacy_audit.json").write_text(json.dumps({"passed": True, "warnings": [], "blockers": []}), encoding="utf-8")
+        ov = kbs.studio_overview(tmp_prof)
+        assert len(ov["ready_to_publish"]) == 1, "KB Studio ready-to-publish queue failed!"
+        assert len(ov["due_for_review"]["items"]) == 1, "KB Studio due-for-review queue failed!"
+        # 1x1 PNG upload + insert + publish status
+        png_1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
+        up = kbs.save_uploaded_image(tmp_prof, "demo-shot.png", png_1x1)
+        assert up["ok"] and up["name"] == "demo-shot.png", "Screenshot upload failed!"
+        ins = kbs.insert_image_into_article(tmp_prof, "001_demo-guide_external", "demo-shot.png", alt_text="Settings window showing update button")
+        assert "[UPLOAD: demo-shot.png]" in ins["paste_html"], "Screenshot insertion into paste HTML failed!"
+        assert "/api/kb-studio/image?name=demo-shot.png" in ins["preview_html"], "Live preview image proxy failed!"
+        st_up = kbs.set_publish_status(tmp_prof, "001_demo-guide_external", "published", "https://kb.example.org/ext/1")
+        assert st_up["status"] == "published", "Publish workflow status update failed!"
+        assert 'id="wp-unified-nav"' in kbu.inject_unified_nav("<html><body>Hi</body></html>", active="sysadmin"), "Unified nav injection failed!"
+
+    print("[SELFTEST PASS] Phase A+B OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:

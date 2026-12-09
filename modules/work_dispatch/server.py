@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import mimetypes
+import urllib.parse
 import pathlib
 import secrets
 import sys
@@ -10,6 +12,8 @@ from typing import Any
 
 from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
+from modules.work_kb import studio as kbs
+from modules.work_kb import studio_ui as kbu
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -461,13 +465,78 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
             self.end_headers()
 
         def do_GET(self) -> None:
-            if self.path == "/" or self.path.startswith("/?"):
-                raw = DASHBOARD_HTML.encode("utf-8")
+            parsed = urllib.parse.urlsplit(self.path)
+            route = parsed.path
+            qs = urllib.parse.parse_qs(parsed.query)
+
+            if route == "/":
+                raw = kbu.inject_unified_nav(DASHBOARD_HTML, active="dispatch").encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+                return
+            if route in ("/kb", "/kb/"):
+                raw = kbu.KB_STUDIO_HTML.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if route == "/sysadmin" or route == "/sysadmin/":
+                self.send_response(302)
+                self.send_header("Location", "/sysadmin/dashboard.html")
+                self.end_headers()
+                return
+            if route.startswith("/sysadmin/"):
+                site_dir = kbs.get_sysadmin_site_dir(profile_dir)
+                if not site_dir:
+                    self._send_json(404, {"error": "SysadminKit site directory not configured or not found."})
+                    return
+                rel = urllib.parse.unquote(route[len("/sysadmin/"):]).lstrip("/") or "dashboard.html"
+                root_res = site_dir.resolve()
+                target = (root_res / rel).resolve()
+                if not target.is_relative_to(root_res) or not target.is_file():
+                    self._send_json(404, {"error": f"SysadminKit asset not found: {rel}"})
+                    return
+                ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                if target.suffix.lower() == ".html":
+                    active_tab = "sysadmin" if target.name.lower() == "dashboard.html" else "wiki"
+                    raw = kbu.inject_unified_nav(target.read_text(encoding="utf-8-sig", errors="replace"), active=active_tab).encode("utf-8")
+                    ctype = "text/html; charset=utf-8"
+                else:
+                    raw = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if route == "/api/kb-studio/overview":
+                self._send_json(200, kbs.studio_overview(profile_dir))
+                return
+            if route == "/api/kb-studio/article":
+                slug = (qs.get("slug") or [""])[0]
+                try:
+                    self._send_json(200, kbs.get_article_detail(profile_dir, slug))
+                except Exception as exc:
+                    self._send_json(404, {"ok": False, "error": str(exc)})
+                return
+            if route == "/api/kb-studio/image":
+                name = (qs.get("name") or [""])[0]
+                try:
+                    img_path, ctype = kbs.resolve_image_file(profile_dir, name)
+                    raw = img_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "public, max-age=300")
+                    self.end_headers()
+                    self.wfile.write(raw)
+                except Exception as exc:
+                    self._send_json(404, {"ok": False, "error": str(exc)})
                 return
             if self.path.startswith("/api/state"):
                 safe = "safe=0" not in self.path
@@ -505,6 +574,42 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, {"ok": True, "paths": eng.export_scrubbed_gameplan_md(profile_dir)})
             elif self.path == "/api/mode":
                 self._send_json(200, eng.set_summer_project_mode(profile_dir, bool(body.get("summer_project_mode", False))))
+            elif self.path == "/api/kb-studio/article/save":
+                try:
+                    self._send_json(200, kbs.save_article_html(profile_dir, str(body.get("slug", "")), str(body.get("html", ""))))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif self.path == "/api/kb-studio/article/status":
+                try:
+                    self._send_json(200, kbs.set_publish_status(profile_dir, str(body.get("slug", "")), str(body.get("status", "ready")), str(body.get("freshservice_url", ""))))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif self.path == "/api/kb-studio/image/upload":
+                try:
+                    self._send_json(200, kbs.save_uploaded_image(profile_dir, str(body.get("filename", "")), str(body.get("data_b64", ""))))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif self.path == "/api/kb-studio/image/alt-text":
+                try:
+                    self._send_json(200, kbs.generate_vision_alt_text(profile_dir, str(body.get("name", "")), str(body.get("context_hint", ""))))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif self.path == "/api/kb-studio/image/insert":
+                try:
+                    self._send_json(200, kbs.insert_image_into_article(
+                        profile_dir,
+                        str(body.get("slug", "")),
+                        str(body.get("name", "")),
+                        str(body.get("alt_text", "")),
+                        str(body.get("caption", "")),
+                        bool(body.get("embed_inline", False)),
+                    ))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif self.path == "/api/kb-studio/review/queue":
+                self._send_json(200, kbs.queue_refresh_idea(profile_dir, str(body.get("doc_id", ""))))
+            elif self.path == "/api/kb-studio/sync-drive":
+                self._send_json(200, kbs.trigger_drive_sync(profile_dir))
             elif self.path == "/api/clear":
                 eng.clear_daily_session(profile_dir)
                 self._send_json(200, {"ok": True})
