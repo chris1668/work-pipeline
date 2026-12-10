@@ -900,16 +900,19 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             ticket_subj_map[subj_key] = tid_norm
 
         rescored = score_ticket_impact(t, zone_cfg, summer_mode=summer_mode)
-        if rescored.get("deprioritized") and f"ticket:{tid}" not in checked:
-            cb_deprio_cnt += 1
-        tickets.append({
+        merged_t = {
             **t,
             **rescored,
             "subject_display": _clean(t.get("subject", "")),
             "snippet_display": _clean(t.get("snippet", "")),
             "checked": f"ticket:{tid}" in checked,
             "outlook_reply_ping": False,
-        })
+        }
+        prime_ctx = _pd.classify_ticket_prime_and_context(merged_t, _clean, safe)
+        merged_t.update(prime_ctx)
+        if merged_t.get("deprioritized") and f"ticket:{tid}" not in checked:
+            cb_deprio_cnt += 1
+        tickets.append(merged_t)
 
     # Phase A1, A3 & D (IDEA-030): Deduplicate Outlook Freshservice/noise emails & collapse duplicate Teams items
     dedupe_on = bool(zone_cfg.get("outlook_dedupe_enabled", True))

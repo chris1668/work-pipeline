@@ -374,7 +374,36 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
             nh_card = next(c for c in plan_pin["site_cards"] if c["site"] == "North High School")
             assert nh_card["pinned_time"] == "10:15 AM", "Pin time override failed!"
 
-    print("[SELFTEST PASS] Phase A+B+C.2+D OK: Anchors, ETA Timeline, Geofence Rerouting, Radar, IDEA-030 Dedupe & All Prior Checks.")
+            # 8. Phase D.2: Malware->P0 Prime Driver, Room/Staff extraction, Room-Done Queue, Lunch/Breaks & Tomorrow Pin surviving wipe
+            eng.ingest_payload(prof_d, {
+                "tab_id": "freshservice_tickets",
+                "tickets": [
+                    {"id": "4099", "group": "Zone A", "assignee": "Alex Tech", "site": "Pine Elementary", "subject": "Malware alert on teacher laptop in Room 214", "snippet": "Defender quarantine alert for Ms. Carter", "status": "Open", "priority": "Low"},
+                ],
+            })
+            plan_d2 = eng.build_daily_plan(prof_d, safe_screen=True)
+            t4099 = next(t for c in plan_d2["site_cards"] for t in c["tickets"] if t["id"] == "4099")
+            assert t4099["impact_tier"] == "P0" and t4099["prime_driver"] is True and t4099["prime_kind"] == "security", f"Malware ticket must elevate to P0 security Prime Driver: {t4099}"
+            assert t4099["room_display"] == "214" and t4099["has_affected_staff"] is True, f"Room/Staff extraction failed: {t4099}"
+            assert "Carter" not in t4099["affected_staff_display"], "Safe Screen must mask staff name!"
+
+            rd = pd.record_room_done(prof_d, {"ticket_id": "4099", "shorthand": "ran full scan, cleaned extension, verified safe", "source": "signal"})
+            assert rd["ok"] and rd["queued"]
+            plan_q = eng.build_daily_plan(prof_d, safe_screen=True)
+            assert any(n["ticket_id"] == "4099" for n in plan_q["phase_d"]["pending_room_notes"]), "Pending room notes queue missing #4099!"
+            pd.mark_room_logged(prof_d, "4099", True)
+            plan_logged = eng.build_daily_plan(prof_d, safe_screen=True)
+            assert not any(n["ticket_id"] == "4099" for n in plan_logged["phase_d"]["pending_room_notes"]), "Logged room should clear from pending queue!"
+
+            pd.apply_route_override(prof_d, {"action": "toggle_break", "break_num": 1})
+            pd.apply_route_override(prof_d, {"action": "set_lunch", "lunch_start": "12:00 PM"})
+            today_str = datetime.date.today().isoformat()
+            pd.manage_tomorrow_plan(prof_d, {"action": "set_start", "site": "Cedar Elementary", "target_date": today_str})
+            eng.clear_daily_session(prof_d)
+            plan_next = eng.build_daily_plan(prof_d, safe_screen=True)
+            assert plan_next["phase_d"]["start_anchor"] and plan_next["phase_d"]["start_anchor"]["site"] == "Cedar Elementary", "Tomorrow pin must survive nightly wipe!"
+
+    print("[SELFTEST PASS] Phase A+B+C.2+D.2 OK: 7-4 Schedule/Lunch/Breaks, Malware Prime Drivers, Room-Done Queue, Tomorrow Persistence & All Prior Checks.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:
@@ -429,6 +458,25 @@ def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib
             raise SystemExit(res.get("error"))
         print(f"=== KB RENEWAL BRIEF: {res['doc']['title']} ===\n")
         print(res["brief"])
+    elif cmd == "room-done":
+        note_txt = " ".join(getattr(args, "notes", []) or []).strip()
+        res = pd.record_room_done(prof_dir, {"ticket_id": args.ticket_id, "shorthand": note_txt, "source": "signal"})
+        print(f"[ROOM-DONE] Ticket #{res.get('ticket_id')} queued for Desk Notes." if res.get("ok") else f"[ERR] {res.get('error')}")
+    elif cmd == "break":
+        res = pd.apply_route_override(prof_dir, {"action": "toggle_break", "break_num": int(args.num)})
+        print(f"[BREAK] Breaks taken today: {res.get('breaks_taken')}")
+    elif cmd == "lunch":
+        val = " ".join(getattr(args, "value", []) or []).strip()
+        if not val or val.lower() in ("done", "taken"):
+            res = pd.apply_route_override(prof_dir, {"action": "set_lunch", "lunch_taken": True})
+        else:
+            res = pd.apply_route_override(prof_dir, {"action": "set_lunch", "lunch_start": val})
+        print(f"[LUNCH] taken={res.get('lunch_taken')} start={res.get('lunch_start')}")
+    elif cmd == "tomorrow":
+        act = "set_start" if args.action == "start" else args.action
+        sname = " ".join(getattr(args, "site", []) or []).strip()
+        res = pd.manage_tomorrow_plan(prof_dir, {"action": act, "site": sname})
+        print(f"[TOMORROW] {res.get('tomorrow_plan', {}).get('pinned_sites', [])}" if res.get("ok") else f"[ERR] {res.get('error')}")
     elif cmd == "token":
         tok = srv.get_or_create_token(prof_dir)
         print(f"[OK] Local extension token ready (length={len(tok)}) at {eng.dispatch_dir(prof_dir) / '.dispatch_token'}")
@@ -468,6 +516,16 @@ def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib
 def register_subparser(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="wd_cmd", required=True)
     sub.add_parser("selftest", help="Run non-destructive unit tests for Work Dispatch & KB Mirror")
+    p_rd = sub.add_parser("room-done", help="Mark room done & queue shorthand notes for Desk drafting")
+    p_rd.add_argument("ticket_id")
+    p_rd.add_argument("notes", nargs="*")
+    p_brk = sub.add_parser("break", help="Toggle break 1 or 2 taken")
+    p_brk.add_argument("num", nargs="?", default="1")
+    p_lun = sub.add_parser("lunch", help="Mark lunch done/auto or set time (e.g. 12:00 PM)")
+    p_lun.add_argument("value", nargs="*")
+    p_tom = sub.add_parser("tomorrow", help="Pin a site for tomorrow (add|start|remove|clear)")
+    p_tom.add_argument("action", choices=["add", "start", "remove", "clear"])
+    p_tom.add_argument("site", nargs="*")
     p_srv = sub.add_parser("serve", help="Start 127.0.0.1:8788 Work Dispatch Dashboard & extension receiver")
     p_srv.add_argument("--host", default=srv.DEFAULT_HOST)
     p_srv.add_argument("--port", type=int, default=srv.DEFAULT_PORT)

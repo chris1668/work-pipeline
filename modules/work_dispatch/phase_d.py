@@ -1,19 +1,23 @@
-"""Phase D Routing Engine:
+"""Phase D / D.2 Routing & Field-Flow Engine:
 1. Chat & Calendar Anchor Extraction (start-of-day site + timed meetups)
-2. Offline Haversine Drive & Ticket-Tier Stay ETA Timeline with Schedule Risk Alerts
-3. Geofence-Driven Dynamic Rerouting & Arrival Tracking (school name + time only, zero raw GPS)
-4. 1-Click Route Overrides (Start, Pin Time, Reorder, Add Site, Skip, Mark Site Done & Advance)
-5. Missed / Emerging Sites Radar (newly arrived P0/P1, nearby corridor, unassigned primary-zone)
-6. Comms De-Noising (suppresses automated/closed-ticket inbox clutter from Route view)
+2. Realistic 7:00 AM - 4:00 PM Schedule Engine (flexible 11:00-1:00 lunch + 2x15m breaks + overflow cutoff)
+3. Prime Driver Classification (Security/Malware -> P0, Classroom Down, Network Down, Out-of-Loaners, Meetups)
+4. Room # & Affected Staff/Teacher Extraction (Safe-Screen aware)
+5. Room-Done Shorthand Queue + 100% Local Ollama Dual-Draft (Internal Tech Note + Staff-Safe Reply)
+6. Persistent Next-Day Handoff (`next_day_plan.json`, survives nightly wipe)
+7. Geofence Dynamic Rerouting, 1-Click Overrides, Missed/Emerging Radar & IDEA-030 Comms De-Noising
 """
 from __future__ import annotations
 
 import datetime
+import json
 import math
 import pathlib
 import re
 from typing import Any
 
+from core import knowledge_mirror as km
+from core import provider_router as pr
 from modules.work_dispatch import engine as eng
 
 # Generic anchor & noise patterns (zero org/school strings)
@@ -62,21 +66,82 @@ DIRECT_ACTION_RE = re.compile(
     re.I,
 )
 
+# Prime Driver classification patterns (generic IT field patterns)
+MALWARE_SEC_RE = re.compile(
+    r"\b(malware|virus|trojan|ransomware|phish(?:ing)?|compromised|spyware|adware|infected|"
+    r"quarantine(?:d)?|crowdstrike|sentinelone|defender\s+alert|edr\s+alert|security\s+alert|"
+    r"malicious|suspicious\s+(?:activity|login|download|extension|pop-?up)|bitlocker\s+recovery)\b",
+    re.I,
+)
+
+NETWORK_DOWN_RE = re.compile(
+    r"\b(wi-?fi\s+(?:down|out|offline)|ap\s+(?:down|offline)|access\s+point\s+(?:down|offline)|"
+    r"switch\s+(?:down|offline)|network\s+(?:down|outage|offline)|no\s+internet|idf\s+down|mdf\s+down|"
+    r"building\s+offline|whole\s+(?:wing|hall|building)\s+(?:down|offline))\b",
+    re.I,
+)
+
+CLASSROOM_DOWN_RE = re.compile(
+    r"\b(projector|miracast|screenbeam|classroom\s+display|smartboard|interactive\s+panel|"
+    r"teacher\s+(?:laptop|computer|macbook|pc)\s+(?:down|dead|won'?t\s+boot|black\s+screen|unusable)|"
+    r"cannot\s+(?:teach|cast|project|log\s*in)|front\s+office\s+(?:pc|computer|phone)\s+down|"
+    r"nurse\s+(?:pc|computer)|classroom\s+audio\s+down)\b",
+    re.I,
+)
+
+URGENT_BLOCK_RE = re.compile(
+    r"\b(out\s+of\s+(?:loaner|spare|chromebook)|zero\s+(?:loaner|spare)|testing\s+blocked|"
+    r"state\s+testing|sbac|elpa|whole\s+cart\s+(?:down|not\s+charging))\b",
+    re.I,
+)
+
+# Room & Affected Staff/Teacher extraction patterns
+ROOM_EXTRACT_RE = re.compile(
+    r"\b(?:rm\.?|room|portable|port\.?|lab|office|annex)\s*#?\s*([A-Z]?\d{1,4}[A-Z]?)\b",
+    re.I,
+)
+NAMED_SPACE_RE = re.compile(
+    r"\b(main\s+office|front\s+office|library|media\s+center|gym(?:nasium)?|cafeteria|commons|"
+    r"attendance\s+office|counseling|nurse'?s?\s+office|staff\s+lounge|workroom|band\s+room|choir\s+room)\b",
+    re.I,
+)
+AFFECTED_STAFF_TITLE_RE = re.compile(
+    r"\b(?:for|teacher|staff|help(?:ing)?|see|contact|user|with|ask\s+for)\s*[:\-]?\s*"
+    r"((?:Ms\.?|Mrs\.?|Mr\.?|Mx\.?|Dr\.?)\s+[A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)\b"
+)
+AFFECTED_STAFF_LABEL_RE = re.compile(
+    r"\b(?:affected\s+(?:user|staff|teacher)|teacher|staff\s+member|end\s+user)\s*[:\-]\s*"
+    r"([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)\b"
+)
+
+INTERNAL_FIREWALL_RE = re.compile(
+    r"\b(sudo|jamf\s+pro|laps|local\s+admin|recovery\s+key|intune\s+console|admin\s+password|mdm\s+console)\b",
+    re.I,
+)
+
 DEFAULT_ROUTING_CFG: dict[str, Any] = {
+    "workday_start_time": "07:00",
+    "workday_end_time": "16:00",
+    "lunch_window_start": "11:00",
+    "lunch_window_end": "13:00",
+    "lunch_duration_mins": 60,
+    "break_count": 2,
+    "break_duration_mins": 15,
+    "max_daily_stops": 8,
     "road_factor": 1.28,
     "avg_speed_mph": 26.0,
     "parking_buffer_mins": 4,
     "corridor_radius_miles": 3.0,
     "default_stay_mins": 15,
-    "max_stay_mins": 95,
+    "max_stay_mins": 75,
     "meetup_default_mins": 30,
     "tight_buffer_mins": 10,
     "tier_minutes": {
-        "P0": 30,
-        "P1": 20,
-        "P2": 14,
-        "P3": 8,
-        "deprioritized": 6,
+        "P0": 28,
+        "P1": 18,
+        "P2": 12,
+        "P3": 7,
+        "deprioritized": 5,
     },
 }
 
@@ -93,6 +158,7 @@ def default_route_overrides() -> dict[str, Any]:
     return {
         "start_site": "",
         "pinned_times": {},
+        "stay_overrides": {},
         "custom_order": [],
         "completed_sites": {},
         "skipped_sites": [],
@@ -100,8 +166,13 @@ def default_route_overrides() -> dict[str, Any]:
         "site_notes": {},
         "arrivals": {},
         "departures": {},
+        "breaks_taken": [],
+        "lunch_taken": False,
+        "lunch_start": "auto",
+        "room_notes_queue": {},
         "morning_baseline_ticket_ids": [],
         "morning_baseline_sites": [],
+        "tomorrow_applied_date": "",
     }
 
 
@@ -114,6 +185,40 @@ def ensure_route_overrides(state: dict[str, Any]) -> dict[str, Any]:
         if k not in ov or type(ov[k]) is not type(v):
             ov[k] = dict(v) if isinstance(v, dict) else (list(v) if isinstance(v, list) else v)
     return ov
+
+
+def next_day_plan_path(profile_dir: pathlib.Path) -> pathlib.Path:
+    return eng.dispatch_dir(profile_dir) / "next_day_plan.json"
+
+
+def load_next_day_plan(profile_dir: pathlib.Path) -> dict[str, Any]:
+    p = next_day_plan_path(profile_dir)
+    if not p.exists():
+        return {"target_date": "", "start_site": "", "pinned_sites": [], "notes": {}}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict):
+            data.setdefault("target_date", "")
+            data.setdefault("start_site", "")
+            data.setdefault("pinned_sites", [])
+            data.setdefault("notes", {})
+            return data
+    except Exception:
+        pass
+    return {"target_date": "", "start_site": "", "pinned_sites": [], "notes": {}}
+
+
+def save_next_day_plan(profile_dir: pathlib.Path, data: dict[str, Any]) -> None:
+    p = next_day_plan_path(profile_dir)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _next_workday_iso(from_date: datetime.date | None = None) -> str:
+    d = (from_date or datetime.date.today()) + datetime.timedelta(days=1)
+    while d.weekday() >= 5:  # Skip Saturday/Sunday
+        d += datetime.timedelta(days=1)
+    return d.isoformat()
 
 
 def parse_time_to_minutes(text: str) -> int | None:
@@ -137,7 +242,6 @@ def parse_time_to_minutes(text: str) -> int | None:
     elif ampm == "am" and hh == 12:
         hh = 0
     elif not ampm:
-        # Field workday heuristic: 1..5 without AM/PM means afternoon (13:00..17:00)
         if 1 <= hh <= 5:
             hh += 12
     return hh * 60 + mm
@@ -197,7 +301,6 @@ def estimate_drive(
 
 
 def find_site_in_text_ordered(text: str, zone_cfg: dict[str, Any]) -> str:
-    """Return the earliest-mentioned matching site (breaking ties by longest match)."""
     if not text:
         return ""
     low = text.lower()
@@ -224,7 +327,6 @@ def extract_start_site_from_text(text: str, zone_cfg: dict[str, Any]) -> str:
     for m in START_ANCHOR_RE.finditer(text):
         gd = m.groupdict()
         window = gd.get("head_clause") or gd.get("meet_clause") or text[m.end() : m.end() + 65]
-        # Stop at natural clause boundary so "starting at Oak Middle then Pine" picks Oak Middle
         clause = re.split(r"\b(?:then|after|before|and\s+then|followed\s+by)\b|[.;\n]", window, maxsplit=1, flags=re.I)[0]
         site = find_site_in_text_ordered(clause, zone_cfg)
         if site:
@@ -233,16 +335,102 @@ def extract_start_site_from_text(text: str, zone_cfg: dict[str, Any]) -> str:
 
 
 def is_outlook_noise(title: str, snippet: str, site: str, is_ticket_email: bool, ticket_ref: str) -> tuple[bool, str]:
-    """Identify automated ticket duplicates or low-signal inbox clutter for IDEA-030."""
     blob = f"{title or ''} {snippet or ''}".strip()
     has_site = bool(site and site != "Unmapped / District")
     if is_ticket_email or ticket_ref or FS_AUTO_NOTIFY_RE.search(blob):
-        # Ticket-related emails belong on Freshservice cards, not duplicated as separate tasks
         return True, "freshservice_ticket_mail"
     if OUTLOOK_NOISE_RE.search(blob):
         if not (has_site and DIRECT_ACTION_RE.search(blob)):
             return True, "outlook_automated_noise"
     return False, ""
+
+
+def classify_ticket_prime_and_context(ticket: dict[str, Any], clean_fn, safe_screen: bool) -> dict[str, Any]:
+    """Promote Malware/Security alerts to P0 Prime Drivers, tag Classroom/Network/Urgent drivers,
+    and extract Room # + Affected Teacher/Staff (respecting Safe Screen).
+    """
+    subj = str(ticket.get("subject") or "")
+    snip = str(ticket.get("snippet") or "")
+    blob = f"{subj} {snip}"
+    tier = str(ticket.get("impact_tier") or "P2")
+    score = int(ticket.get("impact_score") or 50)
+    reasons = list(ticket.get("impact_reasons") or [])
+    deprio = bool(ticket.get("deprioritized", False))
+
+    prime_driver = False
+    prime_kind = ""
+    prime_label = ""
+
+    if MALWARE_SEC_RE.search(blob):
+        prime_driver = True
+        prime_kind = "security"
+        prime_label = "SECURITY / MALWARE"
+        tier = "P0"
+        score = max(score, 98)
+        deprio = False
+        if "Security / Malware alert" not in reasons:
+            reasons.insert(0, "Security / Malware alert")
+    elif NETWORK_DOWN_RE.search(blob):
+        prime_driver = True
+        prime_kind = "network"
+        prime_label = "NETWORK / WI-FI"
+        tier = "P0"
+        score = max(score, 95)
+        deprio = False
+        if "Network / AP down" not in reasons:
+            reasons.insert(0, "Network / AP down")
+    elif URGENT_BLOCK_RE.search(blob):
+        prime_driver = True
+        prime_kind = "urgent_block"
+        prime_label = "URGENT / BLOCKING"
+        if tier not in ("P0", "P1"):
+            tier = "P1"
+        score = max(score, 88)
+        deprio = False
+    elif tier == "P0" or (CLASSROOM_DOWN_RE.search(blob) and not deprio and score >= 80):
+        prime_driver = True
+        prime_kind = "classroom"
+        prime_label = "CLASSROOM DOWN"
+    elif tier == "P1" and not deprio and score >= 82:
+        prime_driver = True
+        prime_kind = "priority"
+        prime_label = "HIGH PRIORITY"
+
+    # Room extraction (column first, then subject/snippet)
+    room_val = str(ticket.get("room") or "").strip()
+    if not room_val:
+        rm = ROOM_EXTRACT_RE.search(blob)
+        if rm:
+            room_val = rm.group(1).upper()
+        else:
+            ns = NAMED_SPACE_RE.search(blob)
+            if ns:
+                room_val = ns.group(1).title()
+
+    # Affected staff / teacher extraction (distinct from requester if mentioned in text)
+    raw_staff = str(ticket.get("affected_staff") or "").strip()
+    if not raw_staff:
+        m_st = AFFECTED_STAFF_TITLE_RE.search(blob) or AFFECTED_STAFF_LABEL_RE.search(blob)
+        if m_st:
+            raw_staff = m_st.group(1).strip()
+
+    if raw_staff:
+        staff_display = "Staff noted (Safe Screen ON)" if safe_screen else raw_staff
+    else:
+        staff_display = ""
+
+    return {
+        "impact_tier": tier,
+        "impact_score": score,
+        "impact_reasons": reasons,
+        "deprioritized": deprio,
+        "prime_driver": prime_driver,
+        "prime_kind": prime_kind,
+        "prime_label": prime_label,
+        "room_display": room_val,
+        "affected_staff_display": staff_display,
+        "has_affected_staff": bool(raw_staff),
+    }
 
 
 def capture_teams_thread_signals(
@@ -251,7 +439,6 @@ def capture_teams_thread_signals(
     zone_cfg: dict[str, Any],
     now_iso: str,
 ) -> list[dict[str, Any]]:
-    """Deterministically extract start-of-day site & timed meetup anchors from a Teams thread."""
     chat_title = str(thread.get("chat_title") or "Teams Chat")
     msgs = thread.get("messages") or []
     fb = str(thread.get("fallback_text") or "").strip()
@@ -305,7 +492,6 @@ def capture_teams_thread_signals(
             s for s in (state.get("route_signals") or [])
             if not (s.get("source") == "teams" and s.get("channel") == chat_title[:40])
         ]
-        # Dedupe meetup signals by (kind, site, time_mins)
         seen_keys: set[tuple[Any, ...]] = set()
         merged: list[dict[str, Any]] = []
         for sig in existing + found:
@@ -343,7 +529,6 @@ def extract_route_anchors(
             "duration_mins": int(duration_mins),
         })
 
-    # 1. Manual overrides (highest priority)
     if ov.get("start_site"):
         start_candidates.append({
             "site": str(ov["start_site"]),
@@ -358,7 +543,6 @@ def extract_route_anchors(
         if tm is not None and sname:
             _add_meetup(str(sname), tm, f"Pinned arrival / meetup ({fmt_minutes_12h(tm)})", "manual", 30)
 
-    # 2. Outlook Calendar meetings
     for mtg in state.get("meetings") or []:
         if not isinstance(mtg, dict):
             continue
@@ -371,7 +555,6 @@ def extract_route_anchors(
             dur = int(mtg.get("duration_mins") or 30)
             _add_meetup(msite, tm, title_raw, "calendar", dur)
 
-    # 3. Captured Teams thread signals
     for sig in state.get("route_signals") or []:
         if not isinstance(sig, dict):
             continue
@@ -389,7 +572,6 @@ def extract_route_anchors(
         elif sig.get("kind") == "meetup" and sig.get("time_mins") is not None:
             _add_meetup(site, int(sig["time_mins"]), str(sig.get("title") or "Teams meetup"), "teams", 30)
 
-    # 4. Filtered comms tasks (Teams & Outlook)
     for c in comms:
         if c.get("checked"):
             continue
@@ -432,31 +614,33 @@ def estimate_stay_minutes(
     site_meetups: list[dict[str, Any]],
     site_comms: list[dict[str, Any]],
     routing_cfg: dict[str, Any],
+    override_mins: int | None = None,
 ) -> int:
+    if override_mins and int(override_mins) >= 10:
+        return min(120, int(override_mins))
+
     tiers = routing_cfg.get("tier_minutes") or DEFAULT_ROUTING_CFG["tier_minutes"]
-    open_tix = [t for t in card.get("tickets", []) if not t.get("checked")]
-    open_tix.sort(key=lambda x: -int(x.get("impact_score") or 0))
+    open_tix = [t for t in card.get("tickets", []) if not t.get("checked") and not t.get("room_done")]
+    open_tix.sort(key=lambda x: (0 if x.get("prime_driver") else 1, -int(x.get("impact_score") or 0)))
 
     total = 0.0
     for idx, t in enumerate(open_tix):
         if t.get("deprioritized"):
-            base = float(tiers.get("deprioritized", 6))
+            base = float(tiers.get("deprioritized", 5))
         else:
-            base = float(tiers.get(str(t.get("impact_tier") or "P2"), 14))
-        # Diminishing incremental overhead after first 4 tickets at the same building
-        weight = 1.0 if idx < 4 else 0.4
+            base = float(tiers.get(str(t.get("impact_tier") or "P2"), 12))
+        weight = 1.0 if idx < 3 else (0.35 if idx < 7 else 0.15)
         total += base * weight
 
     open_comms = [c for c in site_comms if not c.get("checked")]
-    total += min(20.0, len(open_comms) * 8.0)
+    total += min(15.0, len(open_comms) * 6.0)
 
     meetup_mins = sum(int(m.get("duration_mins") or routing_cfg.get("meetup_default_mins", 30)) for m in site_meetups)
-    total = max(total, float(meetup_mins)) if meetup_mins else total
-    if meetup_mins and open_tix:
-        total = max(total, float(meetup_mins) + min(30.0, len(open_tix) * 8.0))
+    if meetup_mins:
+        total = max(total, float(meetup_mins) + min(20.0, len(open_tix) * 6.0))
 
     min_stay = int(routing_cfg.get("default_stay_mins", 15))
-    max_stay = int(routing_cfg.get("max_stay_mins", 95))
+    max_stay = int(routing_cfg.get("max_stay_mins", 75))
     if total <= 0:
         return min_stay
     return max(min_stay, min(max_stay, int(round(total))))
@@ -512,21 +696,50 @@ def build_phase_d_enrichment(
     ov = ensure_route_overrides(state)
     sites_cfg = zone_cfg.get("sites") or {}
     priority_sites = {str(s).lower().strip() for s in (zone_cfg.get("priority_sites") or [])}
+    today_iso = datetime.date.today().isoformat()
+    state_dirty = False
 
-    # Snapshot morning baseline once per day when first tickets arrive (for Emerging Radar)
+    # Apply persisted next_day_plan.json if its target_date is today (survives 7 PM nightly wipe)
+    ndp = load_next_day_plan(profile_dir)
+    if ndp.get("target_date") == today_iso and ov.get("tomorrow_applied_date") != today_iso:
+        if ndp.get("start_site") and not ov.get("start_site"):
+            ov["start_site"] = str(ndp["start_site"])
+        for ps in ndp.get("pinned_sites") or []:
+            if ps and ps not in ov["added_sites"]:
+                ov["added_sites"].append(str(ps))
+        for s_k, n_v in (ndp.get("notes") or {}).items():
+            if s_k and n_v and not ov["site_notes"].get(s_k):
+                ov["site_notes"][str(s_k)] = str(n_v)
+        ov["tomorrow_applied_date"] = today_iso
+        state_dirty = True
+
     if tickets and not ov.get("morning_baseline_ticket_ids"):
         ov["morning_baseline_ticket_ids"] = [str(t.get("id")) for t in tickets if t.get("id")]
         ov["morning_baseline_sites"] = sorted({str(t.get("site")) for t in tickets if t.get("site")})
+        state_dirty = True
+
+    if state_dirty:
         try:
             eng.save_state(profile_dir, state)
         except Exception:
             pass
 
+    room_queue: dict[str, dict[str, Any]] = ov.get("room_notes_queue") or {}
+    # Attach room_done / pending_notes flags onto every ticket object
+    ticket_by_id: dict[str, dict[str, Any]] = {}
+    for t in tickets:
+        tid = str(t.get("id") or "")
+        ticket_by_id[tid] = t
+        rq = room_queue.get(tid)
+        t["room_done"] = bool(rq and not rq.get("logged"))
+        t["room_done_logged"] = bool(rq and rq.get("logged"))
+        t["room_shorthand"] = clean_fn(str(rq.get("shorthand") or "")) if rq else ""
+        t["room_done_at"] = str(rq.get("done_at") or "") if rq else ""
+
     anchors = extract_route_anchors(state, comms, zone_cfg, clean_fn)
     start_anchor = anchors.get("start_anchor")
     meetups_by_site = anchors.get("meetups_by_site") or {}
 
-    # Map site-specific comms vs general non-site comms
     comms_by_site: dict[str, list[dict[str, Any]]] = {}
     general_comms: list[dict[str, Any]] = []
     for c in comms:
@@ -542,11 +755,12 @@ def build_phase_d_enrichment(
     skipped_set: set[str] = set(ov.get("skipped_sites") or [])
     added_set: set[str] = set(ov.get("added_sites") or [])
     pinned_times: dict[str, str] = ov.get("pinned_times") or {}
+    stay_overrides: dict[str, int] = ov.get("stay_overrides") or {}
     arrivals_map: dict[str, str] = ov.get("arrivals") or {}
     departures_map: dict[str, str] = ov.get("departures") or {}
     site_notes: dict[str, str] = ov.get("site_notes") or {}
+    tomorrow_pinned_set = set(ndp.get("pinned_sites") or [])
 
-    # Ensure anchored / active / added / meetup / completed / skipped sites have cards even with 0 tickets
     extra_sites: list[str] = []
     if cur_site:
         extra_sites.append(cur_site)
@@ -562,13 +776,33 @@ def build_phase_d_enrichment(
         if sname and sname not in card_by_site and sname in sites_cfg:
             card_by_site[sname] = _make_empty_card(sname, zone_cfg, priority_sites)
 
-    # Enrich each card with Phase D fields
+    # Enrich each card with Prime Drivers, room-done counts, and stay estimate
     for sname, card in card_by_site.items():
         smeta = sites_cfg.get(sname) or {}
         s_meetups = meetups_by_site.get(sname, [])
         s_comms = comms_by_site.get(sname, [])
         s_open_comms = [c for c in s_comms if not c.get("checked")]
-        s_ready_close = [t for t in card.get("tickets", []) if t.get("ready_to_close") and not t.get("checked")]
+        s_tix = card.get("tickets", [])
+        s_open_tix = [t for t in s_tix if not t.get("checked")]
+        s_ready_close = [t for t in s_open_tix if t.get("ready_to_close")]
+
+        # Prime Drivers at this building (why you're targeting it)
+        prime_tix = [t for t in s_open_tix if t.get("prime_driver")]
+        secondary_tix = [t for t in s_open_tix if not t.get("prime_driver")]
+        prime_badges: list[str] = []
+        if any(t.get("prime_kind") == "security" for t in prime_tix):
+            prime_badges.append("SECURITY / MALWARE")
+        if any(t.get("prime_kind") == "network" for t in prime_tix):
+            prime_badges.append("NETWORK / WI-FI")
+        if any(t.get("prime_kind") == "classroom" for t in prime_tix):
+            prime_badges.append("CLASSROOM DOWN")
+        if any(t.get("prime_kind") == "urgent_block" for t in prime_tix):
+            prime_badges.append("URGENT BLOCKING")
+        if s_meetups:
+            prime_badges.append(f"MEETUP {s_meetups[0]['time_label']}")
+        if not prime_badges and any(t.get("prime_kind") == "priority" for t in prime_tix):
+            prime_badges.append("HIGH PRIORITY")
+
         is_cur = bool(cur_site and sname.lower() == cur_site.lower())
         is_start = bool(start_anchor and sname.lower() == str(start_anchor.get("site") or "").lower())
         is_completed = sname in completed_map
@@ -583,12 +817,14 @@ def build_phase_d_enrichment(
             or is_added
             or (sname in pinned_times)
         )
-        # All tickets manually checked off -> treat as completed unless actively pinned/on-site
         all_tix_done = card.get("total_count", 0) > 0 and card.get("open_count", 0) == 0 and not (s_meetups or s_open_comms or is_cur or is_added)
         if all_tix_done:
             is_completed = True
 
         earliest_meetup = s_meetups[0] if s_meetups else None
+        stay_ov = stay_overrides.get(sname)
+        pending_notes_here = sum(1 for t in s_tix if t.get("room_done"))
+
         card.update({
             "zone": str(smeta.get("zone") or ""),
             "in_primary_zone": bool(smeta.get("in_primary_zone", True)),
@@ -598,11 +834,18 @@ def build_phase_d_enrichment(
             "comms": s_comms,
             "open_comms_count": len(s_open_comms),
             "ready_to_close_tickets": s_ready_close,
+            "prime_count": len(prime_tix) + (1 if s_meetups else 0),
+            "security_count": sum(1 for t in prime_tix if t.get("prime_kind") == "security"),
+            "prime_badges": prime_badges,
+            "prime_ticket_count": len(prime_tix),
+            "secondary_ticket_count": len(secondary_tix),
+            "pending_notes_count": pending_notes_here,
             "is_current_site": is_cur,
             "is_start_anchor": is_start,
             "start_anchor_source": start_anchor["source"] if is_start and start_anchor else "",
             "start_anchor_reason": start_anchor["reason"] if is_start and start_anchor else "",
             "pinned_time": pinned_times.get(sname, ""),
+            "pinned_for_tomorrow": sname in tomorrow_pinned_set,
             "earliest_meetup_mins": earliest_meetup["time_mins"] if earliest_meetup else None,
             "earliest_meetup_label": earliest_meetup["time_label"] if earliest_meetup else "",
             "arrived_at": arrivals_map.get(sname, ""),
@@ -615,25 +858,24 @@ def build_phase_d_enrichment(
             "is_skipped": is_skipped,
             "is_added": is_added,
             "has_active_work": has_work and not is_completed and not is_skipped,
-            "stay_mins": estimate_stay_minutes(card, s_meetups, s_comms, routing_cfg),
+            "stay_override_mins": int(stay_ov) if stay_ov else 0,
+            "stay_mins": estimate_stay_minutes(card, s_meetups, s_comms, routing_cfg, stay_ov),
+            "overflow_tomorrow": False,
         })
 
-    # Partition cards into active, completed, skipped
     active_pool = [c for c in card_by_site.values() if c["has_active_work"]]
     completed_cards = [c for c in card_by_site.values() if c["is_completed"] and not c["is_current_site"]]
     skipped_cards = [c for c in card_by_site.values() if c["is_skipped"] and not c["is_completed"]]
-
     completed_cards.sort(key=lambda c: c.get("completed_at") or "", reverse=True)
-    skipped_cards.sort(key=lambda c: c["site"])
+    skipped_cards.sort(key=lambda c: (-c["prime_count"], c["site"]))
 
-    # Determine optimal active visit order
+    # Order active pool: Lead (On-Site > Start Anchor) -> Custom Order -> Prime Drivers + Meetups + Corridor Proximity
     custom_order = [str(s) for s in (ov.get("custom_order") or [])]
     custom_idx = {s.lower(): i for i, s in enumerate(custom_order)}
 
     ordered_active: list[dict[str, Any]] = []
     remaining = list(active_pool)
 
-    # 1) Lead stop: Current geofence/on-site building first, else Start-of-Day anchor
     lead: dict[str, Any] | None = None
     for c in remaining:
         if c["is_current_site"]:
@@ -648,7 +890,6 @@ def build_phase_d_enrichment(
         ordered_active.append(lead)
         remaining.remove(lead)
 
-    # 2) If user explicitly set custom order, honor it for sites present in custom_order
     if custom_idx:
         in_custom = [c for c in remaining if c["site"].lower() in custom_idx]
         in_custom.sort(key=lambda c: custom_idx[c["site"].lower()])
@@ -656,13 +897,13 @@ def build_phase_d_enrichment(
         ordered_active.extend(in_custom)
         remaining = not_custom
 
-    # 3) Order remaining sites: urgent/timed priority + nearest-neighbor corridor affinity
     def _base_rank(c: dict[str, Any]) -> tuple[Any, ...]:
         has_meetup = 0 if c["earliest_meetup_mins"] is not None else 1
         m_mins = c["earliest_meetup_mins"] if c["earliest_meetup_mins"] is not None else 9999
         return (
+            -c["security_count"],
             -c["p0_count"],
-            0 if c["max_impact_score"] >= 80 else 1,
+            -c["prime_count"],
             has_meetup,
             m_mins,
             -c["max_impact_score"],
@@ -681,12 +922,11 @@ def build_phase_d_enrichment(
             prev_coords = site_coords(prev_site, zone_cfg)
 
             def _next_key(c: dict[str, Any]) -> tuple[Any, ...]:
-                # Keep P0 fires and timed meetups ahead of pure proximity
-                if c["p0_count"] > 0:
+                if c["security_count"] > 0 or c["p0_count"] > 0:
                     tier_bucket = 0
                 elif c["earliest_meetup_mins"] is not None:
                     tier_bucket = 1
-                elif c["max_impact_score"] >= 80:
+                elif c["prime_count"] > 0 or c["max_impact_score"] >= 80:
                     tier_bucket = 2
                 else:
                     tier_bucket = 3
@@ -698,6 +938,7 @@ def build_phase_d_enrichment(
                 return (
                     tier_bucket,
                     c["earliest_meetup_mins"] if tier_bucket == 1 else 9999,
+                    -c["security_count"],
                     -c["p0_count"],
                     -c["max_impact_score"] if tier_bucket <= 2 else 0,
                     dist_rank if prev_coords else c["cluster_order"],
@@ -709,40 +950,140 @@ def build_phase_d_enrichment(
             remaining.sort(key=_next_key)
             ordered_active.append(remaining.pop(0))
 
-    # Build Visual Route Timeline with Live Drive & Stay ETAs
+    # Realistic 7:00 AM - 4:00 PM Timeline with Flexible 11:00 AM - 1:00 PM Lunch + 2x15m Breaks + Overflow Cutoff
     mb_cfg = zone_cfg.get("morning_brief") or {}
-    workday_start_str = str(local_ov.get("workday_start_time") or mb_cfg.get("workday_start_time") or "07:00")
+    workday_start_str = str(local_ov.get("workday_start_time") or routing_cfg.get("workday_start_time") or mb_cfg.get("workday_start_time") or "07:00")
+    workday_end_str = str(local_ov.get("workday_end_time") or routing_cfg.get("workday_end_time") or "16:00")
     workday_start_mins = parse_time_to_minutes(workday_start_str) or (7 * 60)
+    workday_end_mins = parse_time_to_minutes(workday_end_str) or (16 * 60)
+    lunch_win_start = parse_time_to_minutes(str(routing_cfg.get("lunch_window_start") or "11:00")) or (11 * 60)
+    lunch_win_end = parse_time_to_minutes(str(routing_cfg.get("lunch_window_end") or "13:00")) or (13 * 60)
+    lunch_dur = int(routing_cfg.get("lunch_duration_mins", 60))
+    break_dur = int(routing_cfg.get("break_duration_mins", 15))
+    max_daily_stops = int(routing_cfg.get("max_daily_stops", 8))
+
     now_dt = datetime.datetime.now()
     now_mins = now_dt.hour * 60 + now_dt.minute
-    # During active school workday (6:30 AM - 4:30 PM), anchor clock at live time; otherwise use workday start
-    if (6 * 60 + 30) <= now_mins <= (16 * 60 + 30):
+    if (workday_start_mins - 30) <= now_mins <= (workday_end_mins - 15):
         clock_mins = max(workday_start_mins, now_mins)
     else:
         clock_mins = workday_start_mins
 
+    breaks_taken = [int(b) for b in (ov.get("breaks_taken") or []) if int(b) in (1, 2)]
+    lunch_taken = bool(ov.get("lunch_taken", False))
+    lunch_pref_str = str(ov.get("lunch_start") or "auto").strip()
+    lunch_pinned_mins = None if lunch_pref_str.lower() == "auto" else parse_time_to_minutes(lunch_pref_str)
+    lunch_inserted = lunch_taken
+    break1_applied = 1 in breaks_taken
+    break2_applied = 2 in breaks_taken
+
     tight_buf = int(routing_cfg.get("tight_buffer_mins", 10))
     timeline: list[dict[str, Any]] = []
+    today_cards: list[dict[str, Any]] = []
+    overflow_cards: list[dict[str, Any]] = []
     schedule_alerts: list[dict[str, Any]] = []
     overall_status = "on_track"
     prev_site_name = ""
+    lunch_slot_info: dict[str, Any] | None = None
+
+    def _insert_lunch(at_mins: int) -> None:
+        nonlocal clock_mins, lunch_inserted, lunch_slot_info
+        start_m = max(lunch_win_start, min(lunch_win_end, at_mins))
+        if at_mins > lunch_win_end:
+            start_m = at_mins
+        end_m = start_m + lunch_dur
+        lunch_inserted = True
+        lunch_slot_info = {
+            "kind": "lunch",
+            "stop_number": 0,
+            "site": "Lunch Break (1 hr)",
+            "eta_arrive_label": fmt_minutes_12h(start_m),
+            "eta_depart_label": fmt_minutes_12h(end_m),
+            "stay_mins": lunch_dur,
+            "drive_from_prev_mins": 0,
+            "distance_from_prev_mi": None,
+            "open_count": 0,
+            "p0_count": 0,
+            "p1_count": 0,
+            "prime_badges": [],
+            "meetup_label": "",
+            "schedule_status": "flexible",
+            "is_current_site": False,
+            "is_start_anchor": False,
+        }
+        timeline.append(lunch_slot_info)
+        clock_mins = max(clock_mins, end_m)
 
     for idx, card in enumerate(ordered_active):
+        # Soft break cushions if not yet taken
+        if idx > 0 and not break1_applied and clock_mins >= (9 * 60 + 20) and clock_mins < lunch_win_start:
+            clock_mins += break_dur
+            break1_applied = True
+        if idx > 0 and lunch_inserted and not break2_applied and clock_mins >= (14 * 60):
+            clock_mins += break_dur
+            break2_applied = True
+
+        drive_mins, dist_mi = (0, 0.0) if idx == 0 else estimate_drive(prev_site_name, card["site"], zone_cfg, routing_cfg)
+
+        # Auto-slot 1-hour flexible Lunch between 11:00 AM and 1:00 PM
+        if not lunch_inserted and idx > 0:
+            projected_end = clock_mins + drive_mins + card["stay_mins"]
+            meetup_m = card.get("earliest_meetup_mins")
+            should_lunch = False
+            target_l = clock_mins
+            if lunch_pinned_mins is not None:
+                if clock_mins >= lunch_pinned_mins - 10 or (projected_end > lunch_pinned_mins + 15 and (meetup_m is None or meetup_m >= lunch_pinned_mins + lunch_dur)):
+                    should_lunch = True
+                    target_l = max(clock_mins, lunch_pinned_mins)
+            else:
+                if clock_mins >= lunch_win_start:
+                    # Take lunch if we're past 12:10 PM or this stop would push lunch past 1:00 PM
+                    if clock_mins >= (12 * 60 + 10) or projected_end > lunch_win_end:
+                        if meetup_m is None or meetup_m >= max(clock_mins, lunch_win_start) + lunch_dur - 5:
+                            should_lunch = True
+                            target_l = max(clock_mins, lunch_win_start)
+                elif projected_end > lunch_win_end and (meetup_m is None or meetup_m >= lunch_win_start + lunch_dur):
+                    should_lunch = True
+                    target_l = lunch_win_start
+            if should_lunch:
+                _insert_lunch(target_l)
+
         if idx == 0:
-            drive_mins = 0
-            dist_mi = 0.0
             if card["is_current_site"] and card.get("arrived_at"):
                 arr_m = _iso_to_minutes(card["arrived_at"])
                 arrive_mins = arr_m if arr_m is not None else clock_mins
-                # If already on site, remaining departure is at least now + 10m
                 depart_mins = max(arrive_mins + card["stay_mins"], clock_mins + 10)
             else:
                 arrive_mins = clock_mins
                 depart_mins = arrive_mins + card["stay_mins"]
         else:
-            drive_mins, dist_mi = estimate_drive(prev_site_name, card["site"], zone_cfg, routing_cfg)
             arrive_mins = clock_mins + drive_mins
             depart_mins = arrive_mins + card["stay_mins"]
+
+        # Workday 4:00 PM cap & realistic stop limit (keep Stop #1, on-site, pinned, or pre-4pm meetup)
+        must_include = (
+            idx == 0
+            or card["is_current_site"]
+            or card["is_start_anchor"]
+            or (card.get("earliest_meetup_mins") is not None and card["earliest_meetup_mins"] < workday_end_mins)
+            or bool(card.get("pinned_time"))
+        )
+        if not must_include and (arrive_mins >= workday_end_mins - 20 or len(today_cards) >= max_daily_stops):
+            card.update({
+                "stop_number": 0,
+                "overflow_tomorrow": True,
+                "drive_from_prev_mins": drive_mins,
+                "distance_from_prev_mi": dist_mi,
+                "eta_arrive_mins": arrive_mins,
+                "eta_arrive_label": "If time / Tomorrow",
+                "eta_depart_mins": depart_mins,
+                "eta_depart_label": "",
+                "slack_mins": None,
+                "schedule_status": "flexible",
+                "site_maps_url": eng.build_maps_url([card["site"]], zone_cfg),
+            })
+            overflow_cards.append(card)
+            continue
 
         meetup_mins = card.get("earliest_meetup_mins")
         slack_mins: int | None = None
@@ -774,12 +1115,13 @@ def build_phase_d_enrichment(
                 })
             else:
                 sched_status = "on_track"
-            # If arriving early for a meetup, depart after the meetup finishes
             if arrive_mins < meetup_mins:
                 depart_mins = max(depart_mins, meetup_mins + int(routing_cfg.get("meetup_default_mins", 30)))
 
+        stop_num = len(today_cards) + 1
         card.update({
-            "stop_number": idx + 1,
+            "stop_number": stop_num,
+            "overflow_tomorrow": False,
             "drive_from_prev_mins": drive_mins,
             "distance_from_prev_mi": dist_mi,
             "eta_arrive_mins": arrive_mins,
@@ -790,9 +1132,11 @@ def build_phase_d_enrichment(
             "schedule_status": sched_status,
             "site_maps_url": eng.build_maps_url([card["site"]], zone_cfg),
         })
+        today_cards.append(card)
 
         timeline.append({
-            "stop_number": idx + 1,
+            "kind": "stop",
+            "stop_number": stop_num,
             "site": card["site"],
             "is_current_site": card["is_current_site"],
             "is_start_anchor": card["is_start_anchor"],
@@ -804,6 +1148,9 @@ def build_phase_d_enrichment(
             "open_count": card["open_count"],
             "p0_count": card["p0_count"],
             "p1_count": card["p1_count"],
+            "prime_count": card["prime_count"],
+            "security_count": card["security_count"],
+            "prime_badges": card["prime_badges"],
             "meetup_label": card["earliest_meetup_label"],
             "schedule_status": sched_status,
             "slack_mins": slack_mins,
@@ -813,22 +1160,25 @@ def build_phase_d_enrichment(
         clock_mins = depart_mins
         prev_site_name = card["site"]
 
-    # Dynamic Google Maps URL: origin from active geofence/current site if on-site
-    active_with_addr = [c["site"] for c in ordered_active if c.get("address")]
-    if cur_site and cur_site in active_with_addr and len(active_with_addr) >= 2:
-        remaining_dests = [s for s in active_with_addr if s.lower() != cur_site.lower()]
+    # If lunch wasn't inserted yet and the day ran past 11:00 AM, show lunch at the end of morning stops
+    if not lunch_inserted and today_cards and clock_mins >= lunch_win_start and clock_mins <= lunch_win_end + 30:
+        _insert_lunch(max(clock_mins, lunch_win_start))
+
+    # Dynamic Google Maps URL scoped to Today's realistic stops (not all 16)
+    today_with_addr = [c["site"] for c in today_cards if c.get("address")]
+    if cur_site and cur_site in today_with_addr and len(today_with_addr) >= 2:
+        remaining_dests = [s for s in today_with_addr if s.lower() != cur_site.lower()]
         maps_url = eng.build_maps_url(remaining_dests, zone_cfg, origin_site=cur_site)
     else:
-        maps_url = eng.build_maps_url(active_with_addr, zone_cfg)
+        maps_url = eng.build_maps_url(today_with_addr, zone_cfg)
 
     # Missed / Emerging Sites Radar
     radar_items: list[dict[str, Any]] = []
     baseline_tids = set(ov.get("morning_baseline_ticket_ids") or [])
-    top_two = {c["site"].lower() for c in ordered_active[:2]}
-    active_names = {c["site"].lower() for c in ordered_active}
+    top_two = {c["site"].lower() for c in today_cards[:2]}
+    today_names = {c["site"].lower() for c in today_cards}
     corridor_mi = float(routing_cfg.get("corridor_radius_miles", 3.0))
-
-    anchor_ref_sites = [c["site"] for c in ordered_active[:2] if site_coords(c["site"], zone_cfg)]
+    anchor_ref_sites = [c["site"] for c in today_cards[:2] if site_coords(c["site"], zone_cfg)]
     seen_radar: set[tuple[str, str]] = set()
 
     for sname, card in card_by_site.items():
@@ -837,7 +1187,6 @@ def build_phase_d_enrichment(
         open_tix = [t for t in card.get("tickets", []) if not t.get("checked")]
         open_comms = [c for c in card.get("comms", []) if not c.get("checked")]
 
-        # Nearest distance to current or next planned stop
         best_dist: float | None = None
         best_drive: int | None = None
         near_ref = ""
@@ -854,10 +1203,9 @@ def build_phase_d_enrichment(
                         best_drive, _ = estimate_drive(ref, sname, zone_cfg, routing_cfg)
                         near_ref = ref
 
-        # 1) Emerging since morning: new P0/P1 tickets or recent Teams mention
         new_hot = [
             t for t in open_tix
-            if t.get("impact_tier") in ("P0", "P1")
+            if (t.get("impact_tier") in ("P0", "P1") or t.get("prime_driver"))
             and baseline_tids
             and str(t.get("id")) not in baseline_tids
         ]
@@ -866,17 +1214,17 @@ def build_phase_d_enrichment(
             radar_items.append({
                 "site": sname,
                 "category": "emerging",
-                "badge": "NEW HOT",
-                "reason": f"{len(new_hot)} new P0/P1 ticket(s) arrived since morning baseline.",
+                "badge": "NEW PRIME / HOT",
+                "reason": f"{len(new_hot)} new P0/P1 or security ticket(s) arrived since morning.",
                 "distance_mi": best_dist,
                 "drive_mins": best_drive,
                 "open_count": card["open_count"],
                 "p0_count": card["p0_count"],
                 "p1_count": card["p1_count"],
-                "already_in_route": sname.lower() in active_names,
+                "prime_badges": card["prime_badges"],
+                "already_in_route": sname.lower() in today_names,
             })
 
-        # 2) Nearby corridor school (within ~3 mi of current/next stop) not yet in top 2
         has_quick_or_aging = any(
             t.get("ready_to_close") or int(t.get("days_waiting") or 0) >= 2
             for t in open_tix
@@ -900,10 +1248,10 @@ def build_phase_d_enrichment(
                 "open_count": card["open_count"],
                 "p0_count": card["p0_count"],
                 "p1_count": card["p1_count"],
-                "already_in_route": sname.lower() in active_names,
+                "prime_badges": card["prime_badges"],
+                "already_in_route": sname.lower() in today_names,
             })
 
-        # 3) Unassigned primary-zone site with 0 assigned-to-me tickets
         unassigned_tix = [t for t in open_tix if not t.get("assigned_to_me")]
         assigned_tix = [t for t in open_tix if t.get("assigned_to_me")]
         if (
@@ -924,13 +1272,81 @@ def build_phase_d_enrichment(
                 "open_count": card["open_count"],
                 "p0_count": card["p0_count"],
                 "p1_count": card["p1_count"],
-                "already_in_route": sname.lower() in active_names,
+                "prime_badges": card["prime_badges"],
+                "already_in_route": sname.lower() in today_names,
             })
 
     cat_order = {"emerging": 0, "corridor": 1, "unassigned_zone": 2}
     radar_items.sort(key=lambda r: (cat_order.get(r["category"], 9), -r["p0_count"], -r["p1_count"], r["distance_mi"] if r["distance_mi"] is not None else 999))
 
-    # Build 70-site picker directory (Primary Zone first)
+    # Pending Room Notes Queue (for Desk / Sit-Down Mode)
+    pending_notes_list: list[dict[str, Any]] = []
+    for tid, item in room_queue.items():
+        if item.get("logged"):
+            continue
+        t_ref = ticket_by_id.get(tid) or {}
+        pending_notes_list.append({
+            "ticket_id": tid,
+            "site": str(item.get("site") or t_ref.get("site") or ""),
+            "room": str(item.get("room") or t_ref.get("room_display") or ""),
+            "subject": clean_fn(str(item.get("subject") or t_ref.get("subject") or f"Ticket #{tid}")),
+            "url": str(item.get("url") or t_ref.get("url") or ""),
+            "shorthand": clean_fn(str(item.get("shorthand") or "")),
+            "source": str(item.get("source") or "dashboard"),
+            "done_at": str(item.get("done_at") or ""),
+            "done_label": _fmt_iso_time(str(item.get("done_at") or "")),
+            "internal_draft": str(item.get("internal_draft") or ""),
+            "staff_draft": str(item.get("staff_draft") or ""),
+        })
+    pending_notes_list.sort(key=lambda x: x.get("done_at") or "", reverse=True)
+
+    # Aging / Follow-up Tickets (for Desk / Sit-Down Mode)
+    aging_tickets = [
+        {
+            "id": t["id"],
+            "site": t.get("site", ""),
+            "room_display": t.get("room_display", ""),
+            "subject_display": t.get("subject_display", ""),
+            "url": t.get("url", ""),
+            "status": t.get("status", ""),
+            "days_waiting": int(t.get("days_waiting") or 0),
+            "impact_tier": t.get("impact_tier", "P2"),
+            "ready_to_close": bool(t.get("ready_to_close")),
+            "assigned_to_me": bool(t.get("assigned_to_me")),
+        }
+        for t in tickets
+        if not t.get("checked") and (int(t.get("days_waiting") or 0) >= 2 or t.get("ready_to_close"))
+    ]
+    aging_tickets.sort(key=lambda x: (0 if x["ready_to_close"] else 1, -x["days_waiting"], x["site"]))
+
+    # "Before You Leave Current Site" alerts (for Vehicle / Next Mode)
+    cur_card = next((c for c in today_cards if c["is_current_site"]), None) or (today_cards[0] if today_cards else None)
+    next_card = next((c for c in today_cards if cur_card and c["site"] != cur_card["site"]), None)
+    before_leave_alerts: list[dict[str, Any]] = []
+    if cur_card:
+        new_here = [
+            t for t in cur_card.get("tickets", [])
+            if not t.get("checked")
+            and not t.get("room_done")
+            and (t.get("prime_driver") or (baseline_tids and str(t.get("id")) not in baseline_tids))
+        ]
+        if new_here:
+            before_leave_alerts.append({
+                "kind": "prime_here",
+                "message": f"{len(new_here)} Prime / new ticket(s) still open at {cur_card['site']} before you roll out.",
+            })
+        if cur_card.get("open_comms_count"):
+            before_leave_alerts.append({
+                "kind": "comms_here",
+                "message": f"{cur_card['open_comms_count']} open Teams/Outlook ask(s) tied to {cur_card['site']}.",
+            })
+        if cur_card.get("pending_notes_count"):
+            before_leave_alerts.append({
+                "kind": "notes_here",
+                "message": f"{cur_card['pending_notes_count']} finished room(s) queued for Freshservice notes (ready in Desk Mode).",
+            })
+
+    # 70-site picker directory
     all_sites_picker = []
     for sname, smeta in sites_cfg.items():
         if not isinstance(smeta, dict):
@@ -941,27 +1357,61 @@ def build_phase_d_enrichment(
             "zone": str(smeta.get("zone") or ""),
             "in_primary_zone": bool(smeta.get("in_primary_zone", True)),
             "open_count": card_ref["open_count"] if card_ref else 0,
+            "prime_count": card_ref["prime_count"] if card_ref else 0,
             "has_coords": smeta.get("lat") is not None and smeta.get("lon") is not None,
         })
-    all_sites_picker.sort(key=lambda x: (0 if x["in_primary_zone"] else 1, -x["open_count"], x["site"]))
+    all_sites_picker.sort(key=lambda x: (0 if x["in_primary_zone"] else 1, -x["prime_count"], -x["open_count"], x["site"]))
 
-    # Final site_cards order keeps active stops first, then completed, then skipped (backward compatible)
-    final_site_cards = ordered_active + completed_cards + skipped_cards
-    active_cockpit_site = ordered_active[0]["site"] if ordered_active else (completed_cards[0]["site"] if completed_cards else "")
+    final_site_cards = today_cards + overflow_cards + completed_cards + skipped_cards
+    active_cockpit_site = today_cards[0]["site"] if today_cards else (completed_cards[0]["site"] if completed_cards else "")
 
     return {
         "site_cards": final_site_cards,
-        "route_order": active_with_addr,
+        "route_order": today_with_addr,
         "google_maps_url": maps_url,
         "phase_d": {
             "active_site": active_cockpit_site,
+            "next_site": next_card["site"] if next_card else "",
             "on_site_geofence": bool(cur_site),
             "current_site": cur_site,
             "start_anchor": start_anchor,
             "meetups": anchors.get("meetups") or [],
+            "workday": {
+                "start_label": fmt_minutes_12h(workday_start_mins),
+                "end_label": fmt_minutes_12h(workday_end_mins),
+                "lunch_window": f"{fmt_minutes_12h(lunch_win_start)}–{fmt_minutes_12h(lunch_win_end)}",
+                "lunch_taken": lunch_taken,
+                "lunch_start": lunch_pref_str,
+                "lunch_slot": lunch_slot_info,
+                "breaks_taken": breaks_taken,
+                "break_count": int(routing_cfg.get("break_count", 2)),
+                "break_duration_mins": break_dur,
+                "max_daily_stops": max_daily_stops,
+            },
             "timeline": timeline,
+            "today_stop_count": len(today_cards),
+            "overflow_sites": [
+                {
+                    "site": c["site"],
+                    "open_count": c["open_count"],
+                    "p0_count": c["p0_count"],
+                    "p1_count": c["p1_count"],
+                    "prime_badges": c["prime_badges"],
+                    "stay_mins": c["stay_mins"],
+                    "pinned_for_tomorrow": c["pinned_for_tomorrow"],
+                }
+                for c in overflow_cards
+            ],
             "overall_schedule_status": overall_status,
             "schedule_alerts": schedule_alerts,
+            "before_leave_alerts": before_leave_alerts,
+            "pending_room_notes": pending_notes_list,
+            "aging_tickets": aging_tickets[:25],
+            "tomorrow_plan": {
+                "target_date": ndp.get("target_date") or _next_workday_iso(),
+                "start_site": ndp.get("start_site") or "",
+                "pinned_sites": ndp.get("pinned_sites") or [],
+            },
             "completed_sites": [
                 {
                     "site": c["site"],
@@ -972,7 +1422,13 @@ def build_phase_d_enrichment(
                 for c in completed_cards
             ],
             "skipped_sites": [
-                {"site": c["site"], "open_count": c["open_count"], "p0_count": c["p0_count"]}
+                {
+                    "site": c["site"],
+                    "open_count": c["open_count"],
+                    "p0_count": c["p0_count"],
+                    "prime_badges": c["prime_badges"],
+                    "pinned_for_tomorrow": c["pinned_for_tomorrow"],
+                }
                 for c in skipped_cards
             ],
             "radar": radar_items[:12],
@@ -981,6 +1437,7 @@ def build_phase_d_enrichment(
             "overrides": {
                 "start_site": ov.get("start_site", ""),
                 "pinned_times": ov.get("pinned_times", {}),
+                "stay_overrides": stay_overrides,
                 "custom_order": ov.get("custom_order", []),
                 "skipped_count": len(skipped_cards),
                 "completed_count": len(completed_cards),
@@ -1004,6 +1461,182 @@ def _resolve_known_site(site_query: str, zone_cfg: dict[str, Any]) -> str:
     return matched if matched and matched != "Unmapped / District" else q
 
 
+def record_room_done(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Quickly mark a room/ticket done on site with optional shorthand so tech can move immediately
+    and generate Freshservice internal + staff notes later at Desk Mode (works from UI & Signal).
+    """
+    st = eng.load_state(profile_dir)
+    ov = ensure_route_overrides(st)
+    tid = str(payload.get("ticket_id") or "").strip().lstrip("#")
+    if not tid:
+        return {"ok": False, "error": "ticket_id is required."}
+
+    t_ref = next((t for t in st.get("tickets", []) if str(t.get("id")).lstrip("#").lower() == tid.lower()), None)
+    canonical_tid = str(t_ref["id"]) if t_ref else tid
+    now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+    shorthand = str(payload.get("shorthand") or payload.get("note") or "").strip()[:500]
+    source = str(payload.get("source") or "dashboard")
+
+    existing = ov["room_notes_queue"].get(canonical_tid) or {}
+    ov["room_notes_queue"][canonical_tid] = {
+        "ticket_id": canonical_tid,
+        "site": str(payload.get("site") or (t_ref.get("site") if t_ref else existing.get("site")) or ""),
+        "room": str(payload.get("room") or (t_ref.get("room") if t_ref else existing.get("room")) or ""),
+        "subject": str((t_ref.get("subject") if t_ref else existing.get("subject")) or f"Ticket #{canonical_tid}"),
+        "url": str((t_ref.get("url") if t_ref else existing.get("url")) or ""),
+        "shorthand": shorthand or str(existing.get("shorthand") or ""),
+        "source": source,
+        "done_at": existing.get("done_at") or now_iso,
+        "updated_at": now_iso,
+        "logged": False,
+        "internal_draft": existing.get("internal_draft", ""),
+        "staff_draft": existing.get("staff_draft", ""),
+    }
+    eng.save_state(profile_dir, st)
+    return {"ok": True, "ticket_id": canonical_tid, "site": ov["room_notes_queue"][canonical_tid]["site"], "queued": True}
+
+
+def mark_room_logged(profile_dir: pathlib.Path, ticket_id: str, logged: bool = True, also_check_ticket: bool = True) -> dict[str, Any]:
+    st = eng.load_state(profile_dir)
+    ov = ensure_route_overrides(st)
+    tid = str(ticket_id or "").strip().lstrip("#")
+    target_key = next((k for k in ov["room_notes_queue"] if k.lstrip("#").lower() == tid.lower()), "")
+    if not target_key:
+        return {"ok": False, "error": f"Ticket #{tid} not in pending notes queue."}
+    ov["room_notes_queue"][target_key]["logged"] = bool(logged)
+    if logged and also_check_ticket:
+        checked = set(st.get("checked_ids") or [])
+        checked.add(f"ticket:{target_key}")
+        st["checked_ids"] = sorted(checked)
+    eng.save_state(profile_dir, st)
+    return {"ok": True, "ticket_id": target_key, "logged": bool(logged)}
+
+
+def draft_room_notes_local(profile_dir: pathlib.Path, ticket_id: str, shorthand: str = "") -> dict[str, Any]:
+    """Generate BOTH an Internal Tech Note and a Staff-Safe Closing/Follow-Up message using 100% local Ollama,
+    with a crisp deterministic fallback if Ollama is offline.
+    """
+    st = eng.load_state(profile_dir)
+    ov = ensure_route_overrides(st)
+    org_cfg = eng.load_org_config(profile_dir)
+
+    tid = str(ticket_id or "").strip().lstrip("#")
+    target_key = next((k for k in ov["room_notes_queue"] if k.lstrip("#").lower() == tid.lower()), tid)
+    entry = ov["room_notes_queue"].get(target_key) or {}
+    t_ref = next((t for t in st.get("tickets", []) if str(t.get("id")).lstrip("#").lower() == tid.lower()), None)
+
+    notes_raw = (shorthand or str(entry.get("shorthand") or "")).strip()
+    site = str(entry.get("site") or (t_ref.get("site") if t_ref else "") or "Campus")
+    room = str(entry.get("room") or (t_ref.get("room") if t_ref else "") or "")
+    subject = str(entry.get("subject") or (t_ref.get("subject") if t_ref else "") or f"Ticket #{target_key}")
+    snippet = str((t_ref.get("snippet") if t_ref else "") or "")[:300]
+
+    ext_refs = km.search(profile_dir, f"{subject} {notes_raw}", staff_safe_only=True, limit=2)
+    ext_block = "\n".join(f"- {r['title']}: {r['url']}" for r in ext_refs) or "- None"
+
+    sys_prompt = (
+        "You are an IT Field Support Technician writing two concise entries for a helpdesk ticket based on quick hallway shorthand. "
+        "Return ONLY valid JSON (no markdown fences) with exactly two string keys: 'internal_note' and 'staff_reply'.\n"
+        "1) 'internal_note': 2-4 crisp bullet points or sentences documenting site/room visited, issue verified, actions taken, and current status/next step.\n"
+        "2) 'staff_reply': Short, friendly, plain-English update or closing confirmation (3-4 sentences max) in a natural approachable field-tech voice. "
+        "NEVER include internal admin commands, Jamf/Intune/LAPS/sudo steps, or internal-only links in 'staff_reply'."
+    )
+    user_prompt = (
+        f"Ticket: #{target_key}\nSite: {site} | Room: {room or 'Not specified'}\n"
+        f"Subject: {subject}\nContext: {snippet}\n"
+        f"Tech Field Shorthand: {notes_raw or 'Visited room, verified issue, completed on-site troubleshooting.'}\n"
+        f"Optional Staff-Safe KB Links:\n{ext_block}"
+    )
+
+    internal_note = ""
+    staff_reply = ""
+    used_model = "fallback"
+
+    try:
+        raw = pr.generate_local_ollama(org_cfg, sys_prompt, user_prompt)
+        m = re.search(r"\{.*\}", raw or "", re.S)
+        if m:
+            parsed = json.loads(m.group(0))
+            internal_note = str(parsed.get("internal_note") or "").strip()
+            staff_reply = str(parsed.get("staff_reply") or "").strip()
+            used_model = str((org_cfg.get("local_ollama") or {}).get("model") or "local_ollama")
+    except Exception:
+        pass
+
+    if not internal_note:
+        rm_str = f" (Room {room})" if room else ""
+        internal_note = (
+            f"On-site visit at {site}{rm_str} for Ticket #{target_key} ({subject}).\n"
+            f"- Field notes: {notes_raw or 'Inspected device/setup on site and tested functionality.'}\n"
+            f"- Status: Verified working on site; ready for user confirmation / ticket closure."
+        )
+    if not staff_reply:
+        rm_str = f" in Room {room}" if room else ""
+        action_line = f" ({notes_raw})" if notes_raw else ""
+        staff_reply = (
+            f"Hi there — I stopped by{rm_str} to take care of this issue{action_line} and verified everything is working properly. "
+            f"Please give it a quick test when you have a moment and let me know if anything else pops up; otherwise I will go ahead and close this ticket out."
+        )
+
+    # Audience firewall check on staff_reply
+    if INTERNAL_FIREWALL_RE.search(staff_reply):
+        staff_reply = INTERNAL_FIREWALL_RE.sub("[internal step omitted]", staff_reply)
+
+    if target_key in ov["room_notes_queue"]:
+        if notes_raw:
+            ov["room_notes_queue"][target_key]["shorthand"] = notes_raw
+        ov["room_notes_queue"][target_key]["internal_draft"] = internal_note
+        ov["room_notes_queue"][target_key]["staff_draft"] = staff_reply
+        eng.save_state(profile_dir, st)
+
+    return {
+        "ok": True,
+        "ticket_id": target_key,
+        "model": used_model,
+        "internal_note": internal_note,
+        "staff_reply": staff_reply,
+    }
+
+
+def manage_tomorrow_plan(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[str, Any]:
+    zone_cfg = eng.load_zone_config(profile_dir)
+    action = str(payload.get("action") or "add").strip().lower()
+    raw_site = str(payload.get("site") or "").strip()
+    site = _resolve_known_site(raw_site, zone_cfg) if raw_site else ""
+    ndp = load_next_day_plan(profile_dir)
+    target_date = str(payload.get("target_date") or "").strip() or _next_workday_iso()
+
+    if action == "clear":
+        ndp = {"target_date": "", "start_site": "", "pinned_sites": [], "notes": {}}
+        save_next_day_plan(profile_dir, ndp)
+        return {"ok": True, "action": "clear", "tomorrow_plan": ndp}
+
+    if not site:
+        return {"ok": False, "error": "site is required."}
+
+    ndp["target_date"] = target_date
+    pinned = list(ndp.get("pinned_sites") or [])
+    if action == "set_start":
+        ndp["start_site"] = site
+        if site not in pinned:
+            pinned.insert(0, site)
+    elif action == "add":
+        if site not in pinned:
+            pinned.append(site)
+    elif action == "remove":
+        pinned = [s for s in pinned if s.lower() != site.lower()]
+        if str(ndp.get("start_site") or "").lower() == site.lower():
+            ndp["start_site"] = ""
+    else:
+        return {"ok": False, "error": f"Unknown tomorrow plan action: {action}"}
+
+    ndp["pinned_sites"] = pinned
+    if payload.get("note"):
+        ndp.setdefault("notes", {})[site] = str(payload["note"]).strip()[:240]
+    save_next_day_plan(profile_dir, ndp)
+    return {"ok": True, "action": action, "site": site, "tomorrow_plan": ndp}
+
+
 def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[str, Any]:
     st = eng.load_state(profile_dir)
     zone_cfg = eng.load_zone_config(profile_dir)
@@ -1014,7 +1647,10 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
     now_iso = datetime.datetime.now().isoformat(timespec="seconds")
 
     if action == "reset":
+        # Keep pending room notes queue when resetting route order so you never lose hallway notes!
+        saved_notes = dict(ov.get("room_notes_queue") or {})
         st["route_overrides"] = default_route_overrides()
+        st["route_overrides"]["room_notes_queue"] = saved_notes
         eng.save_state(profile_dir, st)
         return {"ok": True, "action": "reset"}
 
@@ -1027,6 +1663,34 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
         st["current_site"] = ""
         eng.save_state(profile_dir, st)
         return {"ok": True, "action": "clear_current"}
+
+    if action == "toggle_break":
+        bnum = int(payload.get("break_num") or 1)
+        cur_b = [int(x) for x in ov.get("breaks_taken") or []]
+        if bnum in cur_b:
+            cur_b.remove(bnum)
+        else:
+            cur_b.append(bnum)
+        ov["breaks_taken"] = sorted(set(cur_b))
+        eng.save_state(profile_dir, st)
+        return {"ok": True, "action": "toggle_break", "breaks_taken": ov["breaks_taken"]}
+
+    if action == "set_lunch":
+        if "lunch_taken" in payload and payload["lunch_taken"] is not None:
+            ov["lunch_taken"] = bool(payload["lunch_taken"])
+        if payload.get("lunch_start"):
+            ls = str(payload["lunch_start"]).strip()
+            if ls.lower() == "auto":
+                ov["lunch_start"] = "auto"
+                ov["lunch_taken"] = False
+            else:
+                pm = parse_time_to_minutes(ls)
+                if pm is None:
+                    return {"ok": False, "error": "Invalid lunch time."}
+                ov["lunch_start"] = fmt_minutes_12h(pm)
+                ov["lunch_taken"] = False
+        eng.save_state(profile_dir, st)
+        return {"ok": True, "action": "set_lunch", "lunch_taken": ov["lunch_taken"], "lunch_start": ov["lunch_start"]}
 
     if not site:
         return {"ok": False, "error": f"Site is required for action '{action}'."}
@@ -1042,6 +1706,12 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
         ov["arrivals"].setdefault(site, now_iso)
         ov["skipped_sites"] = [s for s in ov["skipped_sites"] if s.lower() != site.lower()]
         ov["completed_sites"].pop(site, None)
+    elif action == "set_stay":
+        mins = int(payload.get("minutes") or 0)
+        if mins <= 0:
+            ov["stay_overrides"].pop(site, None)
+        else:
+            ov["stay_overrides"][site] = max(10, min(120, mins))
     elif action == "pin_time":
         t_str = str(payload.get("time") or "").strip()
         if not t_str or parse_time_to_minutes(t_str) is None:

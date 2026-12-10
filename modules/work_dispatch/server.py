@@ -682,6 +682,14 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, pd.apply_route_override(profile_dir, {**body, "action": "site_done"}))
             elif post_route == "/api/route/add-site":
                 self._send_json(200, pd.apply_route_override(profile_dir, {**body, "action": "add_site"}))
+            elif post_route == "/api/route/room-done":
+                self._send_json(200, pd.record_room_done(profile_dir, body))
+            elif post_route == "/api/route/room-draft":
+                self._send_json(200, pd.draft_room_notes_local(profile_dir, str(body.get("ticket_id", "")), str(body.get("shorthand", ""))))
+            elif post_route == "/api/route/room-logged":
+                self._send_json(200, pd.mark_room_logged(profile_dir, str(body.get("ticket_id", "")), bool(body.get("logged", True))))
+            elif post_route == "/api/route/tomorrow":
+                self._send_json(200, pd.manage_tomorrow_plan(profile_dir, body))
             elif post_route == "/api/route/reset":
                 self._send_json(200, pd.apply_route_override(profile_dir, {"action": "reset"}))
             elif post_route == "/api/clear":

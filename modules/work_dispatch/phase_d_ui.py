@@ -1,4 +1,9 @@
-"""Phase D Field-Friendly One-Pane Dispatch UI (Timeline, On-Site Cockpit, Planned Overview & Radar).
+"""Phase D.2 Zero-Scroll Field-Flow Dispatch UI:
+Four clean operational views:
+  1. Vehicle / Next Stop (Before-You-Leave check, Next Stop hero, 7-4 Timeline with Lunch/Breaks, Corridor Radar)
+  2. On-Site (Room-by-Room) (Prime Drivers first, Room # & Affected Staff, 1-tap Room Done + Shorthand)
+  3. Desk / Sit-Down (Pending Room Notes Queue with Local AI Dual Draft + Copy buttons, Follow-Ups & Aging)
+  4. End of Day / Tomorrow (Completed Today, Unlogged Notes Check, Overflow/Didn't Get To, Pin for Tomorrow)
 100% generic public engine UI (zero org/school/personal strings).
 """
 from __future__ import annotations
@@ -6,42 +11,65 @@ from __future__ import annotations
 import re
 
 PHASE_D_CSS = r"""
-/* Phase D Field-Friendly One-Pane Layout */
-.pd-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}
+/* Phase D.2 Zero-Scroll Field-Flow Layout */
+.pd-mode-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.pd-mode-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.pd-mode-btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.84rem;display:inline-flex;align-items:center;gap:6px}
+.pd-mode-btn:hover{border-color:var(--accent)}
+.pd-mode-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
+.pd-count-pill{background:rgba(0,0,0,.28);padding:1px 6px;border-radius:10px;font-size:0.74rem}
+.pd-mode-btn.active .pd-count-pill{background:rgba(13,17,23,.22);color:#0d1117}
+.pd-break-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pd-view{display:none}.pd-view.active{display:block}
+.pd-brief-compact{background:var(--panel);border:1px solid var(--border);border-left:3px solid #38bdf8;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:0.86rem}
 .pd-picker-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #262c36}
-.pd-picker-row input[type=text]{flex:1;min-width:210px;max-width:340px;padding:6px 9px;font-size:0.84rem}
-.pd-alert-banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);border-radius:10px;padding:10px 14px;margin-bottom:12px}
+.pd-picker-row input[type=text]{flex:1;min-width:190px;max-width:320px;padding:5px 8px;font-size:0.83rem}
+.pd-alert-banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);border-radius:10px;padding:9px 12px;margin-bottom:10px}
 .pd-alert-banner.tight{background:rgba(210,153,34,.14);border-color:var(--warn)}
-.pd-timeline-wrap{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;align-items:stretch}
-.pd-tl-step{min-width:175px;max-width:225px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 11px;cursor:pointer;flex-shrink:0;transition:border-color .15s,transform .1s}
-.pd-tl-step:hover{border-color:var(--accent);transform:translateY(-1px)}
+.pd-alert-banner.info{background:rgba(88,166,255,.11);border-color:var(--accent)}
+.pd-timeline-wrap{display:flex;gap:7px;overflow-x:auto;padding:4px 2px 6px;align-items:stretch}
+.pd-tl-step{min-width:168px;max-width:215px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 10px;cursor:pointer;flex-shrink:0;transition:border-color .15s}
+.pd-tl-step:hover{border-color:var(--accent)}
 .pd-tl-step.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .pd-tl-step.onsite{border-color:var(--ok);background:rgba(63,185,80,.08)}
+.pd-tl-step.security{border-color:var(--bad);background:rgba(248,81,73,.09)}
+.pd-tl-step.lunch{border-style:dashed;border-color:#a371f7;background:rgba(163,113,247,.08);min-width:140px;max-width:165px;cursor:default}
 .pd-tl-step.at_risk{border-color:var(--bad)}
 .pd-tl-step.tight{border-color:var(--warn)}
-.pd-tl-arrow{display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted);font-size:0.74rem;min-width:52px;flex-shrink:0;text-align:center}
-.pd-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:14px;align-items:start}
-@media(max-width:960px){.pd-grid{grid-template-columns:1fr}}
-.pd-cockpit{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:15px;margin-bottom:14px}
-.pd-cockpit.onsite{border-color:var(--ok);box-shadow:0 0 0 1px rgba(63,185,80,.35)}
-.pd-section-title{font-size:0.82rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:12px 0 6px;font-weight:700}
+.pd-tl-arrow{display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted);font-size:0.72rem;min-width:46px;flex-shrink:0;text-align:center}
+.pd-grid-2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(290px,1fr);gap:12px;align-items:start}
+@media(max-width:920px){.pd-grid-2{grid-template-columns:1fr}}
+.pd-cockpit{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:13px;margin-bottom:12px}
+.pd-cockpit.onsite{border-color:var(--ok);box-shadow:0 0 0 1px rgba(63,185,80,.3)}
+.pd-prime-box{background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.42);border-radius:10px;padding:10px 12px;margin:10px 0}
+.pd-sec-badge{background:rgba(248,81,73,.28);color:#ff9492;border:1px solid var(--bad);font-weight:800}
+.pd-prime-badge{background:rgba(210,153,34,.22);color:#f2cc60;border:1px solid var(--warn);font-weight:700}
+.pd-room-badge{background:rgba(88,166,255,.22);color:#a5d6ff;border:1px solid var(--accent);font-weight:700;padding:2px 8px;border-radius:12px;font-size:0.78rem}
+.pd-staff-badge{background:rgba(163,113,247,.18);color:#d2a8ff;border:1px solid #a371f7;padding:2px 8px;border-radius:12px;font-size:0.76rem}
+.pd-section-title{font-size:0.79rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:10px 0 6px;font-weight:700}
 .pd-quick-close{background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.35);border-radius:8px;padding:8px 10px;margin:8px 0}
 .pd-meetup-box{background:rgba(88,166,255,.10);border:1px solid rgba(88,166,255,.38);border-radius:8px;padding:8px 10px;margin:8px 0}
-.pd-stop-item{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 10px;margin-bottom:8px;cursor:pointer}
+.pd-stop-item{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:7px;cursor:pointer}
 .pd-stop-item:hover{border-color:var(--accent)}
 .pd-stop-item.selected{border-color:var(--accent);background:rgba(88,166,255,.08)}
 .pd-stop-item.onsite{border-left:3px solid var(--ok)}
-.pd-radar-item{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 10px;margin-bottom:8px}
+.pd-stop-item.security{border-left:3px solid var(--bad)}
+.pd-radar-item{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:7px}
 .pd-radar-item.emerging{border-left:3px solid var(--bad)}
 .pd-radar-item.corridor{border-left:3px solid var(--accent)}
 .pd-radar-item.unassigned_zone{border-left:3px solid var(--warn)}
-.pd-mini-btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 7px;border-radius:5px;cursor:pointer;font-size:0.75rem}
+.pd-mini-btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 8px;border-radius:5px;cursor:pointer;font-size:0.76rem}
 .pd-mini-btn:hover{border-color:var(--accent)}
 .pd-mini-btn.ok{border-color:var(--ok);color:#56d364}
 .pd-mini-btn.warn{border-color:var(--warn);color:#e3b341}
 .pd-mini-btn.bad{border-color:var(--bad);color:#ff7b72}
-.pd-note-row{display:flex;gap:6px;margin-top:6px}
-.pd-note-row input{flex:1;padding:6px 8px;font-size:0.84rem}
+.pd-mini-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:700}
+.pd-room-done-bar{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
+.pd-room-done-bar input{flex:1;min-width:170px;padding:4px 8px;font-size:0.8rem}
+.pd-draft-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+@media(max-width:780px){.pd-draft-grid{grid-template-columns:1fr}}
+.pd-draft-box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:8px}
+.pd-draft-box textarea{min-height:92px;font-size:0.82rem;border:none;padding:4px 0;resize:vertical}
 .pd-chip-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .pd-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:3px 9px;font-size:0.78rem}
 .pd-status-on_track{background:rgba(63,185,80,.18);color:#56d364;border:1px solid var(--ok)}
@@ -52,89 +80,183 @@ PHASE_D_CSS = r"""
 
 PHASE_D_PANE_HTML = r"""
   <section id="pane-route" class="pane active">
-    <div class="card" id="morning-brief-card" style="border-left:3px solid #38bdf8">
+    <!-- 1. Zero-Scroll Field Mode Switcher + Breaks/Lunch Strip -->
+    <div class="pd-mode-bar">
+      <div class="pd-mode-tabs">
+        <button class="pd-mode-btn active" id="pd-btn-vehicle" onclick="pdSwitchMode('vehicle')">🚗 Vehicle / Next <span class="pd-count-pill" id="pd-cnt-today">0</span></button>
+        <button class="pd-mode-btn" id="pd-btn-onsite" onclick="pdSwitchMode('onsite')">🏫 On-Site (Rooms)</button>
+        <button class="pd-mode-btn" id="pd-btn-desk" onclick="pdSwitchMode('desk')">💻 Desk / Notes <span class="pd-count-pill" id="pd-cnt-notes">0</span></button>
+        <button class="pd-mode-btn" id="pd-btn-eod" onclick="pdSwitchMode('eod')">🌅 End of Day <span class="pd-count-pill" id="pd-cnt-overflow">0</span></button>
+      </div>
+      <div class="pd-break-strip">
+        <span id="pd-sched-badge" class="badge pd-status-on_track">ON TRACK</span>
+        <button class="pd-mini-btn" id="pd-brk-1" onclick="pdRouteAction('toggle_break','',{break_num:1})">☕ Brk 1</button>
+        <button class="pd-mini-btn" id="pd-brk-2" onclick="pdRouteAction('toggle_break','',{break_num:2})">☕ Brk 2</button>
+        <button class="pd-mini-btn" id="pd-lunch-btn" onclick="pdLunchPrompt()">🍽️ Lunch</button>
+        <button class="pd-mini-btn" onclick="pdRouteAction('reset','')">Reset</button>
+      </div>
+    </div>
+
+    <!-- Compact Morning Brief & Quick 70-Site Jump (collapsible to save vertical space) -->
+    <div class="pd-brief-compact" id="morning-brief-card">
       <div class="row">
         <div>
-          <strong>6:00 AM Start-of-Day Brief:</strong>
+          <strong>7–4 Brief:</strong>
           <span id="morning-brief-summary" class="muted">Loading...</span>
         </div>
-        <div class="row" style="gap:6px">
-          <span id="pd-sched-badge" class="badge pd-status-on_track">ON TRACK</span>
-          <button class="pd-mini-btn" onclick="pdRouteAction('reset', '')">Reset Route</button>
+        <button class="pd-mini-btn" onclick="document.getElementById('pd-tools-drawer').open = !document.getElementById('pd-tools-drawer').open">+ Jump / Add Site (70)</button>
+      </div>
+      <details id="pd-tools-drawer" style="margin-top:4px">
+        <summary class="muted" style="cursor:pointer;display:none">Tools</summary>
+        <div id="phase-a-pills" class="pill-list" style="margin-top:6px"></div>
+        <div class="pd-picker-row">
+          <input type="text" id="pd-site-input" list="pd-all-sites-list" placeholder="Type any of your 70 campuses/facilities...">
+          <datalist id="pd-all-sites-list"></datalist>
+          <button class="pd-mini-btn" onclick="pdJumpPicker('inspect')">Open On-Site</button>
+          <button class="pd-mini-btn ok" onclick="pdJumpPicker('add_site')">+ Add Today</button>
+          <button class="pd-mini-btn warn" onclick="pdJumpPicker('set_start')">Set Start #1</button>
+          <button class="pd-mini-btn" onclick="pdJumpPicker('set_current')">📍 I'm Here</button>
         </div>
-      </div>
-      <div id="phase-a-pills" class="pill-list" style="margin-top:6px"></div>
-      <div class="pd-picker-row">
-        <span class="muted"><strong>Quick Site Jump / Add (70 Sites):</strong></span>
-        <input type="text" id="pd-site-input" list="pd-all-sites-list" placeholder="Type any school or facility...">
-        <datalist id="pd-all-sites-list"></datalist>
-        <button class="pd-mini-btn" onclick="pdJumpPicker('inspect')">Inspect</button>
-        <button class="pd-mini-btn ok" onclick="pdJumpPicker('add_site')">+ Add to Route</button>
-        <button class="pd-mini-btn warn" onclick="pdJumpPicker('set_start')">Set Start</button>
-        <button class="pd-mini-btn" onclick="pdJumpPicker('set_current')">I'm Here</button>
-      </div>
+      </details>
     </div>
 
     <div id="pd-schedule-alerts"></div>
 
-    <div class="card" style="padding:11px 14px">
-      <div class="row" style="margin-bottom:6px">
+    <!-- MODE 1: VEHICLE / NEXT STOP -->
+    <div id="pd-view-vehicle" class="pd-view active">
+      <div id="pd-before-leave"></div>
+
+      <div class="card" style="padding:10px 13px">
+        <div class="row" style="margin-bottom:5px">
+          <div>
+            <strong>Today's Realistic Route (7:00 AM – 4:00 PM)</strong>
+            <span id="pd-timeline-meta" class="muted" style="margin-left:8px"></span>
+          </div>
+          <div id="meetings-inline" class="pill-list" style="margin:0"></div>
+        </div>
+        <div id="pd-timeline" class="pd-timeline-wrap">
+          <span class="muted">Loading timeline...</span>
+        </div>
+      </div>
+
+      <div class="pd-grid-2">
         <div>
-          <strong>Live Route Timeline</strong>
-          <span id="pd-timeline-meta" class="muted" style="margin-left:8px"></span>
-        </div>
-        <div id="meetings-inline" class="pill-list" style="margin:0"></div>
-      </div>
-      <div id="pd-timeline" class="pd-timeline-wrap">
-        <span class="muted">Loading route timeline...</span>
-      </div>
-    </div>
-
-    <div class="pd-grid">
-      <div>
-        <div id="pd-cockpit" class="pd-cockpit">
-          <div class="muted">Loading active site cockpit...</div>
-        </div>
-        <div class="card" id="pd-completed-card" style="display:none">
-          <div class="row">
-            <strong>Completed &amp; Skipped Stops Today</strong>
-            <span id="pd-completed-meta" class="muted"></span>
+          <div id="pd-next-hero" class="pd-cockpit">
+            <div class="muted">Loading next stop overview...</div>
           </div>
-          <div id="pd-completed-strip" class="pd-chip-strip"></div>
-          <div id="pd-skipped-strip" class="pd-chip-strip"></div>
-        </div>
-      </div>
-
-      <div>
-        <div class="card">
-          <div class="row" style="margin-bottom:8px">
-            <strong>Planned Route Overview</strong>
-            <span id="pd-planned-count" class="muted"></span>
+          <div class="card">
+            <div class="row" style="margin-bottom:6px">
+              <strong>Ordered Today Stops</strong>
+              <span id="pd-planned-count" class="muted"></span>
+            </div>
+            <div id="pd-planned-list" class="muted">No active stops planned.</div>
           </div>
-          <div id="pd-planned-list" class="muted">No active stops planned.</div>
         </div>
-
-        <div class="card">
-          <div class="row" style="margin-bottom:8px">
-            <strong>Missed / Emerging Sites Radar</strong>
-            <span id="pd-radar-count" class="muted"></span>
+        <div>
+          <div class="card">
+            <div class="row" style="margin-bottom:6px">
+              <strong>Corridor &amp; Emerging Radar</strong>
+              <span id="pd-radar-count" class="muted"></span>
+            </div>
+            <div id="pd-radar-list" class="muted">All nearby corridor sites look covered.</div>
           </div>
-          <div id="pd-radar-list" class="muted">No overlooked corridor or emerging sites flagged.</div>
-        </div>
-
-        <div class="card" id="pd-general-comms-card" style="display:none">
-          <details id="pd-general-comms-details">
-            <summary style="cursor:pointer;font-weight:700">
-              General Team / Coordinator Asks (<span id="pd-general-comms-count">0</span>)
-              <span class="muted" style="font-weight:400"> — non-site items (full queue in Tab 2)</span>
-            </summary>
-            <div id="pd-general-comms-list" style="margin-top:8px"></div>
-          </details>
+          <div class="card" id="pd-general-comms-card" style="display:none">
+            <details>
+              <summary style="cursor:pointer;font-weight:700">
+                General Team / Coordinator Asks (<span id="pd-general-comms-count">0</span>)
+              </summary>
+              <div id="pd-general-comms-list" style="margin-top:8px"></div>
+            </details>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Kept hidden for backward-compatibility with existing loadState() selectors -->
+    <!-- MODE 2: ON-SITE (ROOM-BY-ROOM COCKPIT) -->
+    <div id="pd-view-onsite" class="pd-view">
+      <div class="card" style="padding:8px 12px;margin-bottom:10px">
+        <div class="row">
+          <div id="pd-onsite-switcher" class="pill-list" style="margin:0"></div>
+          <span class="muted">Tap any building pill to switch cockpit</span>
+        </div>
+      </div>
+      <div id="pd-cockpit" class="pd-cockpit">
+        <div class="muted">Loading On-Site Cockpit...</div>
+      </div>
+    </div>
+
+    <!-- MODE 3: DESK / SIT-DOWN (PENDING NOTES QUEUE & FOLLOW-UPS) -->
+    <div id="pd-view-desk" class="pd-view">
+      <div class="card">
+        <div class="row" style="margin-bottom:8px">
+          <div>
+            <strong>Pending Ticket Notes &amp; Closing Queue</strong>
+            <span class="muted" style="margin-left:8px">Rooms marked done on-site or via Signal (<code>wd room-done &lt;id&gt; &lt;notes&gt;</code>)</span>
+          </div>
+          <span id="pd-desk-queue-meta" class="muted"></span>
+        </div>
+        <div id="pd-desk-notes-list" class="muted">No rooms waiting for ticket notes right now.</div>
+      </div>
+
+      <div class="pd-grid-2">
+        <div class="card">
+          <div class="row" style="margin-bottom:6px">
+            <strong>Ready to Close &amp; Aging Follow-Ups (2+ Days)</strong>
+            <span id="pd-aging-count" class="muted"></span>
+          </div>
+          <div id="pd-aging-list" class="muted">No aging or ready-to-close tickets flagged.</div>
+        </div>
+        <div class="card">
+          <div class="row" style="margin-bottom:6px">
+            <strong>Open Teams / Coordinator Asks</strong>
+            <span class="muted">Quick desk triage</span>
+          </div>
+          <div id="pd-desk-comms-list" class="muted">None open.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODE 4: END OF DAY / PLAN TOMORROW -->
+    <div id="pd-view-eod" class="pd-view">
+      <div id="pd-eod-reminders"></div>
+      <div class="pd-grid-2">
+        <div>
+          <div class="card">
+            <div class="row" style="margin-bottom:6px">
+              <strong>Didn't Get To / Overflow Past 4:00 PM</strong>
+              <span id="pd-overflow-meta" class="muted"></span>
+            </div>
+            <div id="pd-overflow-list" class="muted">Everything fits inside today's 7–4 schedule!</div>
+          </div>
+          <div class="card">
+            <div class="row" style="margin-bottom:6px">
+              <strong>Completed &amp; Skipped Today</strong>
+              <span id="pd-completed-meta" class="muted"></span>
+            </div>
+            <div id="pd-completed-strip" class="pd-chip-strip"></div>
+            <div id="pd-skipped-strip" class="pd-chip-strip"></div>
+          </div>
+        </div>
+        <div>
+          <div class="card" style="border-left:3px solid var(--ok)">
+            <div class="row" style="margin-bottom:6px">
+              <strong>Tomorrow's Pinned Plan</strong>
+              <button class="pd-mini-btn bad" onclick="pdTomorrowAction('clear','')">Clear</button>
+            </div>
+            <div class="muted" style="margin-bottom:8px">Survives the 7:00 PM nightly wipe and seeds tomorrow's 6:00 AM brief &amp; Stop #1.</div>
+            <div id="pd-tomorrow-plan" class="muted">No sites pinned for tomorrow yet.</div>
+          </div>
+          <div class="card">
+            <div class="row" style="margin-bottom:6px">
+              <strong>Missed / Unassigned Check Before Signing Off</strong>
+            </div>
+            <div id="pd-eod-radar-list" class="muted">None flagged.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden backward-compat containers -->
     <div id="meetings-card" style="display:none"><span id="meetings-list"></span></div>
     <div id="route-adhoc-card" style="display:none"><div id="route-adhoc-list"></div></div>
     <div id="site-cards" style="display:none"></div>
@@ -144,30 +266,43 @@ PHASE_D_PANE_HTML = r"""
 PHASE_D_JS = r"""
 <script>
 window.__pdSelectedSite = '';
+window.__pdMode = 'vehicle';
+window.__pdModeUserPicked = false;
 
 function pdAttr(s) {
   return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
-function pdSelectSite(siteName) {
+function pdSwitchMode(mode, userClick) {
+  window.__pdMode = mode || 'vehicle';
+  if (userClick !== false) window.__pdModeUserPicked = true;
+  ['vehicle', 'onsite', 'desk', 'eod'].forEach(m => {
+    const v = document.getElementById('pd-view-' + m);
+    const b = document.getElementById('pd-btn-' + m);
+    if (v) v.className = 'pd-view' + (m === window.__pdMode ? ' active' : '');
+    if (b) b.className = 'pd-mode-btn' + (m === window.__pdMode ? ' active' : '');
+  });
+}
+
+function pdSelectSite(siteName, jumpToOnsite) {
   window.__pdSelectedSite = siteName || '';
-  if (typeof STATE !== 'undefined' && STATE) {
-    renderPhaseD(STATE);
-  }
+  if (jumpToOnsite) pdSwitchMode('onsite', true);
+  if (typeof STATE !== 'undefined' && STATE) renderPhaseD(STATE);
+}
+
+async function pdPostJson(url, payload) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {})
+  });
+  return await resp.json();
 }
 
 async function pdRouteAction(action, site, extra) {
   const payload = Object.assign({ action: action, site: site || '' }, extra || {});
-  const resp = await fetch('/api/route/override', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const res = await resp.json();
-  if (res && res.ok === false && res.error) {
-    alert(res.error);
-    return;
-  }
+  const res = await pdPostJson('/api/route/override', payload);
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
   if (action === 'site_done' || action === 'skip' || action === 'reset') {
     window.__pdSelectedSite = '';
   } else if (action === 'set_start' || action === 'set_current' || action === 'add_site') {
@@ -176,13 +311,82 @@ async function pdRouteAction(action, site, extra) {
   await loadState();
 }
 
+async function pdTomorrowAction(action, site) {
+  const res = await pdPostJson('/api/route/tomorrow', { action: action, site: site || '' });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  await loadState();
+}
+
+async function pdRoomDone(ticketId, site, room) {
+  const inp = document.getElementById('pd-short-' + ticketId);
+  const shorthand = inp ? inp.value.trim() : '';
+  const res = await pdPostJson('/api/route/room-done', {
+    ticket_id: ticketId,
+    site: site || '',
+    room: room || '',
+    shorthand: shorthand,
+    source: 'dashboard'
+  });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  await loadState();
+}
+
+async function pdDraftRoomNotes(ticketId, btnEl) {
+  const inp = document.getElementById('pd-desk-short-' + ticketId);
+  const shorthand = inp ? inp.value.trim() : '';
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Drafting locally...'; }
+  try {
+    const res = await pdPostJson('/api/route/room-draft', { ticket_id: ticketId, shorthand: shorthand });
+    if (res && res.ok === false) alert(res.error || 'Draft failed');
+    await loadState();
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+async function pdMarkRoomLogged(ticketId) {
+  await pdPostJson('/api/route/room-logged', { ticket_id: ticketId, logged: true });
+  await loadState();
+}
+
+async function pdCopyText(elId, btnEl) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  try {
+    await navigator.clipboard.writeText(el.value || el.textContent || '');
+    if (btnEl) {
+      const old = btnEl.textContent;
+      btnEl.textContent = 'Copied!';
+      setTimeout(() => { btnEl.textContent = old; }, 1200);
+    }
+  } catch (e) {
+    el.select && el.select();
+    document.execCommand('copy');
+  }
+}
+
 async function pdPinPrompt(site, currentVal) {
-  const t = prompt('Pin target arrival / meetup time for ' + site + ' (e.g. 10:30 AM, or leave blank to unpin):', currentVal || '10:00 AM');
+  const t = prompt('Pin arrival / meetup time for ' + site + ' (e.g. 10:30 AM, blank to unpin):', currentVal || '10:00 AM');
   if (t === null) return;
-  if (!t.trim()) {
-    await pdRouteAction('unpin_time', site);
+  if (!t.trim()) await pdRouteAction('unpin_time', site);
+  else await pdRouteAction('pin_time', site, { time: t.trim() });
+}
+
+async function pdLunchPrompt() {
+  const wd = (STATE && STATE.phase_d && STATE.phase_d.workday) || {};
+  const choice = prompt(
+    'Lunch (1 hr, flexible 11:00 AM - 1:00 PM):\nType "done" to mark taken, "auto" for auto-slot, or a start time (e.g. 11:30 AM, 12:00 PM, 1:00 PM):',
+    wd.lunch_taken ? 'auto' : (wd.lunch_start || '12:00 PM')
+  );
+  if (choice === null) return;
+  const v = choice.trim().toLowerCase();
+  if (v === 'done' || v === 'taken') {
+    await pdRouteAction('set_lunch', '', { lunch_taken: true });
+  } else if (v === 'auto' || !v) {
+    await pdRouteAction('set_lunch', '', { lunch_start: 'auto', lunch_taken: false });
   } else {
-    await pdRouteAction('pin_time', site, { time: t.trim() });
+    await pdRouteAction('set_lunch', '', { lunch_start: choice.trim(), lunch_taken: false });
   }
 }
 
@@ -198,25 +402,93 @@ async function pdJumpPicker(mode) {
   if (!site) { alert('Select or type a school/facility first.'); return; }
   if (mode === 'inspect') {
     const exists = ((STATE && STATE.site_cards) || []).some(c => c.site.toLowerCase() === site.toLowerCase());
-    if (!exists) {
-      await pdRouteAction('add_site', site);
-    } else {
-      pdSelectSite(site);
-    }
+    if (!exists) await pdRouteAction('add_site', site);
+    pdSelectSite(site, true);
     return;
   }
   await pdRouteAction(mode, site);
+  if (mode === 'set_current') pdSwitchMode('onsite', true);
   if (inp) inp.value = '';
+}
+
+function pdRenderPrimeBadges(badges) {
+  return (badges || []).map(b => {
+    const isSec = b.indexOf('SECURITY') >= 0 || b.indexOf('MALWARE') >= 0;
+    return `<span class="badge ${isSec ? 'pd-sec-badge' : 'pd-prime-badge'}">${isSec ? '🛡️ ' : '🎯 '}${esc(b)}</span>`;
+  }).join(' ');
+}
+
+function pdRenderTicketRow(t, siteName) {
+  const doneBadge = t.room_done
+    ? '<span class="badge warn">ROOM DONE • NOTES QUEUED</span>'
+    : (t.room_done_logged ? '<span class="badge ok">LOGGED</span>' : '');
+  const primeBadge = t.prime_driver
+    ? `<span class="badge ${t.prime_kind === 'security' ? 'pd-sec-badge' : 'pd-prime-badge'}">${t.prime_kind === 'security' ? '🛡️ ' : '🎯 '}${esc(t.prime_label)}</span>`
+    : '';
+  return `
+    <div class="ticket-row ${t.checked ? 'done' : ''}" style="flex-direction:column;gap:4px">
+      <div class="row" style="width:100%;align-items:flex-start;flex-wrap:nowrap">
+        <input type="checkbox" ${t.checked ? 'checked' : ''} onchange="toggleItem('ticket:${pdAttr(t.id)}', this.checked)">
+        <div style="flex:1">
+          <div class="pill-list" style="margin:0 0 3px">
+            <span class="badge ${esc(t.impact_tier)}">${esc(t.impact_tier)}</span>
+            ${primeBadge}
+            ${t.room_display ? `<span class="pd-room-badge">🚪 Rm ${esc(t.room_display)}</span>` : ''}
+            ${t.affected_staff_display ? `<span class="pd-staff-badge">👤 ${esc(t.affected_staff_display)}</span>` : ''}
+            ${t.outlook_reply_ping ? '<span class="badge P1">REPLY</span>' : ''}
+            ${t.deprioritized ? '<span class="badge pd-status-flexible">BATCH CB</span>' : ''}
+            ${doneBadge}
+          </div>
+          <div>
+            ${t.url ? `<a href="${esc(t.url)}" target="_blank"><strong>#${esc(t.id)}</strong></a>` : `<strong>#${esc(t.id)}</strong>`}
+            <span>${esc(t.subject_display)}</span>
+          </div>
+          <div class="muted">${esc(t.status)} • ${esc(t.assignee)}${t.days_waiting ? ' • ' + t.days_waiting + 'd waiting' : ''} • ${esc((t.impact_reasons || []).join(', '))}</div>
+        </div>
+        <button class="btn" onclick="jumpDraft('${pdAttr(t.id)}')">Draft</button>
+      </div>
+      ${!t.checked ? `
+      <div class="pd-room-done-bar" style="padding-left:28px">
+        <input type="text" id="pd-short-${pdAttr(t.id)}" value="${pdAttr(t.room_shorthand || '')}" placeholder="Quick hallway shorthand (e.g. swapped HDMI, tested cast, all set)...">
+        <button class="pd-mini-btn ok" data-tid="${pdAttr(t.id)}" data-site="${pdAttr(siteName)}" data-room="${pdAttr(t.room_display || '')}" onclick="pdRoomDone(this.dataset.tid, this.dataset.site, this.dataset.room)">${t.room_done ? 'Update Shorthand' : '✓ Room Done (Queue Notes)'}</button>
+      </div>` : ''}
+    </div>`;
 }
 
 function renderPhaseD(data) {
   const pd = (data && data.phase_d) || {};
   const cards = (data && data.site_cards) || [];
-  const activeCards = cards.filter(c => c.has_active_work);
+  const todayCards = cards.filter(c => c.has_active_work && !c.overflow_tomorrow);
   const bySite = {};
   cards.forEach(c => { bySite[c.site] = c; });
 
-  // 1. Populate 70-site datalist
+  // Auto-select On-Site mode once if geofence says we are actively on campus and user hasn't clicked a tab yet
+  if (!window.__pdModeUserPicked && pd.on_site_geofence && pd.current_site) {
+    pdSwitchMode('onsite', false);
+  }
+
+  // Mode tab badges & Breaks/Lunch status
+  const cntToday = document.getElementById('pd-cnt-today');
+  const cntNotes = document.getElementById('pd-cnt-notes');
+  const cntOver = document.getElementById('pd-cnt-overflow');
+  if (cntToday) cntToday.textContent = String(todayCards.length);
+  if (cntNotes) cntNotes.textContent = String((pd.pending_room_notes || []).length);
+  if (cntOver) cntOver.textContent = String((pd.overflow_sites || []).length);
+
+  const wd = pd.workday || {};
+  const brks = wd.breaks_taken || [];
+  const b1 = document.getElementById('pd-brk-1');
+  const b2 = document.getElementById('pd-brk-2');
+  const lb = document.getElementById('pd-lunch-btn');
+  if (b1) { b1.className = 'pd-mini-btn' + (brks.includes(1) ? ' ok' : ''); b1.textContent = brks.includes(1) ? '✓ Brk 1' : '☕ Brk 1'; }
+  if (b2) { b2.className = 'pd-mini-btn' + (brks.includes(2) ? ' ok' : ''); b2.textContent = brks.includes(2) ? '✓ Brk 2' : '☕ Brk 2'; }
+  if (lb) {
+    lb.className = 'pd-mini-btn' + (wd.lunch_taken ? ' ok' : '');
+    const slotTxt = wd.lunch_slot ? wd.lunch_slot.eta_arrive_label : (wd.lunch_start !== 'auto' ? wd.lunch_start : '11–1');
+    lb.textContent = wd.lunch_taken ? '✓ Lunch Taken' : ('🍽️ Lunch ' + slotTxt);
+  }
+
+  // 70-site picker datalist
   const dl = document.getElementById('pd-all-sites-list');
   if (dl && (pd.all_sites_picker || []).length) {
     dl.innerHTML = pd.all_sites_picker.map(s =>
@@ -224,74 +496,79 @@ function renderPhaseD(data) {
     ).join('');
   }
 
-  // 2. Schedule health badge & meetings strip
+  // Schedule health badge & inline meetups
   const schedStatus = pd.overall_schedule_status || 'on_track';
   const sBadge = document.getElementById('pd-sched-badge');
   if (sBadge) {
-    const labels = { on_track: 'SCHEDULE ON TRACK', tight: 'TIGHT WINDOW', at_risk: 'MEETUP AT RISK' };
+    const labels = { on_track: 'ON TRACK', tight: 'TIGHT', at_risk: 'AT RISK' };
     sBadge.className = 'badge pd-status-' + schedStatus;
     sBadge.textContent = labels[schedStatus] || 'ON TRACK';
   }
-
   const mInline = document.getElementById('meetings-inline');
   if (mInline) {
     const mList = pd.meetups || [];
-    const rawMtgs = data.meetings || [];
-    if (mList.length) {
-      mInline.innerHTML = mList.map(m =>
-        `<span class="pill" style="cursor:pointer" data-site="${pdAttr(m.site)}" onclick="pdSelectSite(this.dataset.site)">🕒 ${esc(m.time_label)} @ ${esc(m.site)} (${esc(m.source)})</span>`
-      ).join('');
-    } else if (rawMtgs.length) {
-      mInline.innerHTML = rawMtgs.map(m => `<span class="pill">🕒 ${esc(m.time)} ${esc(m.title)}</span>`).join('');
-    } else {
-      mInline.innerHTML = '<span class="muted">No timed campus meetups detected</span>';
-    }
+    mInline.innerHTML = mList.length
+      ? mList.map(m => `<span class="pill" style="cursor:pointer" data-site="${pdAttr(m.site)}" onclick="pdSelectSite(this.dataset.site, true)">🕒 ${esc(m.time_label)} @ ${esc(m.site)}</span>`).join('')
+      : '<span class="muted">No timed campus meetups</span>';
   }
 
-  // 3. Schedule risk alert banner
+  // Schedule risk alert banner
   const alertBox = document.getElementById('pd-schedule-alerts');
   if (alertBox) {
     const alerts = pd.schedule_alerts || [];
-    if (!alerts.length) {
-      alertBox.innerHTML = '';
-    } else {
-      alertBox.innerHTML = alerts.map(a => `
-        <div class="pd-alert-banner ${a.status === 'tight' ? 'tight' : ''}">
-          <div class="row">
-            <div><strong>${a.status === 'at_risk' ? '⚠️ ' : '⏱️ '}${esc(a.message)}</strong></div>
-            <div class="row" style="gap:6px">
-              <button class="pd-mini-btn warn" data-site="${pdAttr(a.site)}" onclick="pdRouteAction('bump_next', this.dataset.site)">Move Next</button>
-              <button class="pd-mini-btn" data-site="${pdAttr(a.site)}" onclick="pdSelectSite(this.dataset.site)">Inspect</button>
-            </div>
+    alertBox.innerHTML = alerts.map(a => `
+      <div class="pd-alert-banner ${a.status === 'tight' ? 'tight' : ''}">
+        <div class="row">
+          <div><strong>${a.status === 'at_risk' ? '⚠️ ' : '⏱️ '}${esc(a.message)}</strong></div>
+          <div class="row" style="gap:6px">
+            <button class="pd-mini-btn warn" data-site="${pdAttr(a.site)}" onclick="pdRouteAction('bump_next', this.dataset.site)">Move Next</button>
+            <button class="pd-mini-btn" data-site="${pdAttr(a.site)}" onclick="pdSelectSite(this.dataset.site, true)">Open On-Site</button>
           </div>
-        </div>`).join('');
-    }
+        </div>
+      </div>`).join('');
   }
 
-  // 4. Determine selected site for Cockpit (live geofence or active_site by default)
+  // Selected site for On-Site cockpit
   let selSite = window.__pdSelectedSite;
   if (!selSite || !bySite[selSite]) {
-    selSite = pd.active_site || (activeCards[0] ? activeCards[0].site : (cards[0] ? cards[0].site : ''));
+    selSite = pd.active_site || (todayCards[0] ? todayCards[0].site : (cards[0] ? cards[0].site : ''));
     window.__pdSelectedSite = selSite;
   }
 
-  // 5. Visual Route Timeline
+  // ===== MODE 1: VEHICLE / NEXT =====
+  const blBox = document.getElementById('pd-before-leave');
+  if (blBox) {
+    const bl = pd.before_leave_alerts || [];
+    blBox.innerHTML = bl.length ? `
+      <div class="pd-alert-banner info">
+        <strong>Before You Roll Out:</strong>
+        ${bl.map(x => `<div style="margin-top:3px;font-size:0.86rem">• ${esc(x.message)}</div>`).join('')}
+      </div>` : '';
+  }
+
   const tlEl = document.getElementById('pd-timeline');
   const tlMeta = document.getElementById('pd-timeline-meta');
   const tl = pd.timeline || [];
+  const stopItems = tl.filter(x => x.kind !== 'lunch');
   if (tlMeta) {
-    const totalStay = tl.reduce((acc, s) => acc + (s.stay_mins || 0), 0);
-    const totalDrive = tl.reduce((acc, s) => acc + (s.drive_from_prev_mins || 0), 0);
-    const startAnchor = pd.start_anchor;
-    const anchorTxt = startAnchor ? ` • Start Anchor: ${startAnchor.site} (${startAnchor.source})` : '';
-    const geoTxt = pd.current_site ? ` • On-Site: ${pd.current_site}` : '';
-    tlMeta.textContent = `${tl.length} stop(s) • ~${totalStay}m work • ~${totalDrive}m drive${geoTxt}${anchorTxt}`;
+    const totalStay = stopItems.reduce((a, s) => a + (s.stay_mins || 0), 0);
+    const totalDrive = stopItems.reduce((a, s) => a + (s.drive_from_prev_mins || 0), 0);
+    const ovCnt = (pd.overflow_sites || []).length;
+    tlMeta.textContent = `${stopItems.length} stop(s) today • ~${totalStay}m site • ~${totalDrive}m drive${ovCnt ? ' • ' + ovCnt + ' deferred past 4 PM' : ''}`;
   }
   if (tlEl) {
     if (!tl.length) {
-      tlEl.innerHTML = '<div class="muted">No active stops queued. Pick any of your 70 sites above or sync Freshservice tabs.</div>';
+      tlEl.innerHTML = '<div class="muted">No active stops queued.</div>';
     } else {
       tlEl.innerHTML = tl.map((s, idx) => {
+        if (s.kind === 'lunch') {
+          return `<div class="pd-tl-arrow">→</div>
+            <div class="pd-tl-step lunch" onclick="pdLunchPrompt()">
+              <span class="badge" style="background:rgba(163,113,247,.2);color:#d2a8ff;border:1px solid #a371f7">🍽️ LUNCH</span>
+              <div style="font-weight:700;margin-top:4px;font-size:0.86rem">${esc(s.eta_arrive_label)} – ${esc(s.eta_depart_label)}</div>
+              <div class="muted">1 hr flexible (11–1)</div>
+            </div>`;
+        }
         const arrow = idx > 0
           ? `<div class="pd-tl-arrow"><div>🚗 ${s.drive_from_prev_mins}m</div><div>${s.distance_from_prev_mi != null ? s.distance_from_prev_mi + ' mi' : ''}</div><div>→</div></div>`
           : '';
@@ -299,226 +576,110 @@ function renderPhaseD(data) {
           'pd-tl-step',
           s.site === selSite ? 'selected' : '',
           s.is_current_site ? 'onsite' : '',
+          s.security_count ? 'security' : '',
           s.schedule_status === 'at_risk' ? 'at_risk' : (s.schedule_status === 'tight' ? 'tight' : '')
         ].filter(Boolean).join(' ');
         const tag = s.is_current_site
           ? '<span class="badge ok">ON SITE</span>'
           : (s.is_start_anchor ? '<span class="badge P2">START</span>' : `<span class="badge pd-status-flexible">#${s.stop_number}</span>`);
-        const mt = s.meetup_label
-          ? `<div style="margin-top:4px"><span class="badge pd-status-${esc(s.schedule_status)}">🕒 ${esc(s.meetup_label)}</span></div>`
-          : '';
+        const primeHtml = (s.prime_badges || []).length ? `<div style="margin-top:4px">${pdRenderPrimeBadges(s.prime_badges.slice(0,2))}</div>` : '';
         return `${arrow}
-          <div class="${cls}" data-site="${pdAttr(s.site)}" onclick="pdSelectSite(this.dataset.site)">
-            <div class="row" style="gap:4px">
-              ${tag}
-              <span class="muted">${esc(s.eta_arrive_label)}–${esc(s.eta_depart_label)}</span>
-            </div>
-            <div style="font-weight:700;margin-top:4px;font-size:0.9rem">${esc(s.site)}</div>
-            <div class="muted" style="margin-top:2px">
-              ~${s.stay_mins}m • ${s.open_count} open
-              ${s.p0_count ? `<span class="badge P0" style="padding:1px 5px">P0:${s.p0_count}</span>` : ''}
-              ${s.p1_count ? `<span class="badge P1" style="padding:1px 5px">P1:${s.p1_count}</span>` : ''}
-            </div>
-            ${mt}
+          <div class="${cls}" data-site="${pdAttr(s.site)}" onclick="pdSelectSite(this.dataset.site, true)">
+            <div class="row" style="gap:4px">${tag}<span class="muted">${esc(s.eta_arrive_label)}–${esc(s.eta_depart_label)}</span></div>
+            <div style="font-weight:700;margin-top:4px;font-size:0.88rem">${esc(s.site)}</div>
+            <div class="muted" style="margin-top:2px">~${s.stay_mins}m • ${s.open_count} open</div>
+            ${primeHtml}
           </div>`;
       }).join('');
     }
   }
 
-  // 6. Focused "Currently On-Site" Cockpit
-  const ck = document.getElementById('pd-cockpit');
-  const activeCard = selSite ? bySite[selSite] : null;
-  if (ck) {
-    if (!activeCard) {
-      ck.className = 'pd-cockpit';
-      ck.innerHTML = '<div class="muted">No active site selected. Use the 70-site picker above or sync Freshservice to start your route.</div>';
+  // Heading Next Hero Card
+  const hero = document.getElementById('pd-next-hero');
+  const nextSiteName = pd.next_site || (todayCards[0] ? todayCards[0].site : '');
+  const nextCard = nextSiteName ? bySite[nextSiteName] : null;
+  if (hero) {
+    if (!nextCard) {
+      hero.innerHTML = '<div class="muted">No remaining stops queued for today. Check End of Day tab to plan tomorrow.</div>';
     } else {
-      ck.className = 'pd-cockpit' + (activeCard.is_current_site ? ' onsite' : '');
-      const statusBadges = [];
-      if (activeCard.is_current_site) {
-        statusBadges.push(`<span class="badge ok">📍 CURRENTLY ON SITE${activeCard.arrived_label ? ' • Arrived ' + esc(activeCard.arrived_label) : ''}</span>`);
-      } else if (activeCard.stop_number) {
-        statusBadges.push(`<span class="badge P2">STOP #${activeCard.stop_number} • ETA ${esc(activeCard.eta_arrive_label || '?')}</span>`);
-      }
-      if (activeCard.is_start_anchor) {
-        statusBadges.push(`<span class="badge P1">START ANCHOR (${esc(activeCard.start_anchor_source || 'chat')})</span>`);
-      }
-      if (activeCard.pinned_time) {
-        statusBadges.push(`<span class="badge warn">PINNED ${esc(activeCard.pinned_time)}</span>`);
-      }
-      if (activeCard.p0_count) statusBadges.push(`<span class="badge P0">P0: ${activeCard.p0_count}</span>`);
-      if (activeCard.p1_count) statusBadges.push(`<span class="badge P1">P1: ${activeCard.p1_count}</span>`);
-
-      const meetupsHtml = (activeCard.meetups || []).length ? `
-        <div class="pd-meetup-box">
-          <strong>🕒 Scheduled Meetups / Prep Windows at ${esc(activeCard.site)}</strong>
-          ${activeCard.meetups.map(m => `
-            <div style="margin-top:4px;font-size:0.86rem">
-              <span class="badge pd-status-${esc(activeCard.schedule_status || 'on_track')}">${esc(m.time_label)}</span>
-              <strong>${esc(m.title)}</strong> <span class="muted">(${esc(m.source)} • ~${m.duration_mins}m)</span>
-            </div>`).join('')}
-        </div>` : '';
-
-      const siteComms = activeCard.comms || [];
-      const commsHtml = siteComms.length ? `
-        <div class="pd-section-title">Teams &amp; Outlook Asks for This Building (${siteComms.filter(c=>!c.checked).length} open)</div>
-        ${siteComms.map(c => `
-          <div class="ticket-row ${c.checked ? 'done' : ''}">
-            <input type="checkbox" ${c.checked ? 'checked' : ''} onchange="toggleItem('comms:${pdAttr(c.id)}', this.checked)">
-            <div style="flex:1">
-              <span class="badge ${esc(c.urgency || 'P1')}">${esc(c.source)}</span>
-              ${c.url ? `<a href="${esc(c.url)}" target="_blank"><strong>${esc(c.title_display)}</strong></a>` : `<strong>${esc(c.title_display)}</strong>`}
-              <div class="muted">${esc(c.snippet_display)}</div>
-            </div>
-          </div>`).join('')}` : '';
-
-      const quickClose = activeCard.ready_to_close_tickets || [];
-      const qcHtml = quickClose.length ? `
-        <div class="pd-quick-close">
-          <strong>⚡ Quick-Close / Waiting Wins While You're Here (${quickClose.length})</strong>
-          ${quickClose.map(t => `
-            <div class="row" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(63,185,80,.2)">
-              <div style="font-size:0.86rem">
-                <span class="badge P3">CLOSEABLE</span>
-                ${t.url ? `<a href="${esc(t.url)}" target="_blank"><strong>#${esc(t.id)}</strong></a>` : `<strong>#${esc(t.id)}</strong>`}
-                ${esc(t.subject_display)}
-                ${t.room ? `<span class="pill">Rm ${esc(t.room)}</span>` : ''}
-              </div>
-              <button class="pd-mini-btn ok" onclick="jumpDraft('${pdAttr(t.id)}')">Draft Close</button>
-            </div>`).join('')}
-        </div>` : '';
-
-      const tix = activeCard.tickets || [];
-      const tixHtml = tix.length ? tix.map(t => `
-        <div class="ticket-row ${t.checked ? 'done' : ''}">
-          <input type="checkbox" ${t.checked ? 'checked' : ''} onchange="toggleItem('ticket:${pdAttr(t.id)}', this.checked)">
-          <div style="flex:1">
-            <span class="badge ${esc(t.impact_tier)}">${esc(t.impact_tier)}</span>
-            ${t.room ? `<span class="pill" style="padding:1px 7px">Rm ${esc(t.room)}</span>` : ''}
-            ${t.outlook_reply_ping ? `<span class="badge P1">REPLY</span>` : ''}
-            ${t.deprioritized ? `<span class="badge pd-status-flexible">BATCH CB</span>` : ''}
-            ${t.url ? `<a href="${esc(t.url)}" target="_blank"><strong>#${esc(t.id)}</strong></a>` : `<strong>#${esc(t.id)}</strong>`}
-            <span>${esc(t.subject_display)}</span>
-            <div class="muted">${esc(t.status)} • ${esc(t.assignee)} • ${esc((t.impact_reasons || []).join(', '))}</div>
-          </div>
-          <button class="btn" onclick="jumpDraft('${pdAttr(t.id)}')">Draft</button>
-        </div>`).join('')
-        : '<div class="muted" style="padding:8px 0">No open Freshservice tickets mapped to this building (anchored via meetup, Teams chat, or manual stop).</div>';
-
-      const gearHtml = (activeCard.gear_list || []).length
-        ? `<div class="pill-list" style="margin-top:8px"><strong>Pack:</strong> ${activeCard.gear_list.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>`
-        : '';
-      const prepHtml = (activeCard.prep_notes || []).length
-        ? `<div class="muted" style="margin-top:4px"><strong>Site Notes &amp; Prep:</strong> ${esc(activeCard.prep_notes.join(' • '))}</div>`
-        : '';
-
-      ck.innerHTML = `
+      const primeTix = (nextCard.tickets || []).filter(t => !t.checked && t.prime_driver);
+      hero.innerHTML = `
         <div class="row" style="align-items:flex-start">
           <div>
-            <div class="pill-list" style="margin:0 0 6px">${statusBadges.join('')}</div>
-            <h2 style="margin:0;font-size:1.25rem">${esc(activeCard.site)}</h2>
-            <div class="muted" style="margin-top:2px">
-              ${esc(activeCard.address || 'No street address on file')}
-              ${activeCard.zone ? ' • ' + esc(activeCard.zone) + ' Feeder' : ''}
-              • Est. Stay: ~${activeCard.stay_mins || 15}m
-              (${activeCard.open_count}/${activeCard.total_count} tickets open)
-            </div>
+            <span class="badge P2">${pd.on_site_geofence ? 'HEADING NEXT' : 'STOP #1 TARGET'}</span>
+            ${nextCard.drive_from_prev_mins ? `<span class="pill">🚗 ~${nextCard.drive_from_prev_mins}m (${nextCard.distance_from_prev_mi ?? '?'} mi)</span>` : ''}
+            <span class="pill">ETA ${esc(nextCard.eta_arrive_label || 'Now')} (~${nextCard.stay_mins}m)</span>
+            <h2 style="margin:6px 0 2px;font-size:1.18rem">${esc(nextCard.site)}</h2>
+            <div class="muted">${esc(nextCard.address || '')} • ${nextCard.open_count} open ticket(s)</div>
           </div>
           <div class="row" style="gap:6px">
-            ${activeCard.site_maps_url ? `<a class="btn" href="${esc(activeCard.site_maps_url)}" target="_blank">Navigate</a>` : ''}
-            <button class="btn primary" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('site_done', this.dataset.site)">✓ Mark Site Done &amp; Advance</button>
+            ${nextCard.site_maps_url ? `<a class="btn primary" href="${esc(nextCard.site_maps_url)}" target="_blank">Navigate</a>` : ''}
+            <button class="btn" data-site="${pdAttr(nextCard.site)}" onclick="pdSelectSite(this.dataset.site, true)">Open Rooms →</button>
           </div>
         </div>
-        <div class="pd-bar">
-          <div class="row" style="gap:6px">
-            ${activeCard.is_current_site
-              ? `<button class="pd-mini-btn" onclick="pdRouteAction('clear_current', '')">Leave Site</button>`
-              : `<button class="pd-mini-btn ok" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('set_current', this.dataset.site)">📍 I'm Here Now</button>`}
-            <button class="pd-mini-btn warn" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('set_start', this.dataset.site)">Set Start #1</button>
-            <button class="pd-mini-btn" data-site="${pdAttr(activeCard.site)}" data-pin="${pdAttr(activeCard.pinned_time || '')}" onclick="pdPinPrompt(this.dataset.site, this.dataset.pin)">🕒 ${activeCard.pinned_time ? 'Edit Pin' : 'Pin Time'}</button>
-            <button class="pd-mini-btn bad" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('skip', this.dataset.site)">Skip</button>
-          </div>
-          <span class="muted">${activeCard.start_anchor_reason ? esc(activeCard.start_anchor_reason) : ''}</span>
-        </div>
-        ${gearHtml}
-        ${prepHtml}
-        <div class="pd-note-row">
-          <input type="text" id="pd-checkin-note-input" value="${pdAttr(activeCard.check_in_note || '')}" placeholder="Quick check-in / room / front-office note for today...">
-          <button class="pd-mini-btn" data-site="${pdAttr(activeCard.site)}" onclick="pdSaveNote(this.dataset.site)">Save Note</button>
-        </div>
-        ${meetupsHtml}
-        ${qcHtml}
-        ${commsHtml}
-        <div class="pd-section-title">Actionable Tickets at ${esc(activeCard.site)} (${activeCard.open_count} open / ${activeCard.total_count} total)</div>
-        ${tixHtml}
+        ${(nextCard.prime_badges || []).length ? `<div class="pill-list" style="margin-top:8px">${pdRenderPrimeBadges(nextCard.prime_badges)}</div>` : ''}
+        ${primeTix.length ? `
+          <div class="pd-prime-box" style="margin-top:8px">
+            <strong>🎯 Why You're Targeting ${esc(nextCard.site)} (${primeTix.length} Prime Driver${primeTix.length>1?'s':''})</strong>
+            ${primeTix.slice(0,4).map(t => `
+              <div style="margin-top:4px;font-size:0.86rem">
+                <span class="badge ${t.prime_kind==='security'?'pd-sec-badge':'P0'}">${esc(t.prime_label)}</span>
+                ${t.room_display ? `<span class="pd-room-badge">Rm ${esc(t.room_display)}</span>` : ''}
+                <strong>#${esc(t.id)}</strong> ${esc(t.subject_display)}
+              </div>`).join('')}
+          </div>` : ''}
+        ${(nextCard.gear_list || []).length ? `<div class="pill-list"><strong>Grab from Trunk:</strong> ${nextCard.gear_list.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>` : ''}
       `;
     }
   }
 
-  // 7. Planned Route Overview (Right Rail)
+  // Ordered Today Stops list
   const plEl = document.getElementById('pd-planned-list');
   const plCnt = document.getElementById('pd-planned-count');
-  if (plCnt) plCnt.textContent = `${activeCards.length} active`;
+  if (plCnt) plCnt.textContent = `${todayCards.length} today`;
   if (plEl) {
-    if (!activeCards.length) {
-      plEl.innerHTML = '<div class="muted">All planned stops are complete or none synced yet.</div>';
-    } else {
-      plEl.innerHTML = activeCards.map((c, idx) => `
-        <div class="pd-stop-item ${c.site === selSite ? 'selected' : ''} ${c.is_current_site ? 'onsite' : ''}" data-site="${pdAttr(c.site)}" onclick="pdSelectSite(this.dataset.site)">
-          <div class="row">
-            <div>
-              <strong>#${idx + 1} ${esc(c.site)}</strong>
-              ${c.is_current_site ? '<span class="badge ok">ON SITE</span>' : ''}
-              ${c.is_start_anchor ? '<span class="badge P2">START</span>' : ''}
-              ${c.p0_count ? `<span class="badge P0">P0:${c.p0_count}</span>` : ''}
-              ${c.p1_count ? `<span class="badge P1">P1:${c.p1_count}</span>` : ''}
-            </div>
-            <span class="muted">${esc(c.eta_arrive_label || '')} (~${c.stay_mins || 15}m)</span>
+    plEl.innerHTML = todayCards.length ? todayCards.map((c, idx) => `
+      <div class="pd-stop-item ${c.site === selSite ? 'selected' : ''} ${c.is_current_site ? 'onsite' : ''} ${c.security_count ? 'security' : ''}" data-site="${pdAttr(c.site)}" onclick="pdSelectSite(this.dataset.site, true)">
+        <div class="row">
+          <div>
+            <strong>#${idx + 1} ${esc(c.site)}</strong>
+            ${c.is_current_site ? '<span class="badge ok">ON SITE</span>' : ''}
+            ${pdRenderPrimeBadges(c.prime_badges.slice(0,2))}
           </div>
-          <div class="muted" style="margin-top:3px">
-            ${c.open_count} open ticket(s)
-            ${c.open_comms_count ? ' • ' + c.open_comms_count + ' ask(s)' : ''}
-            ${c.earliest_meetup_label ? ' • 🕒 ' + esc(c.earliest_meetup_label) : ''}
-            ${idx > 0 && c.drive_from_prev_mins ? ' • +' + c.drive_from_prev_mins + 'm drive' : ''}
-          </div>
-          <div class="row" style="margin-top:6px;gap:5px;justify-content:flex-start" onclick="event.stopPropagation()">
-            <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('move_up', this.dataset.site)">↑</button>
-            <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('move_down', this.dataset.site)">↓</button>
-            <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" data-pin="${pdAttr(c.pinned_time || '')}" onclick="pdPinPrompt(this.dataset.site, this.dataset.pin)">Pin</button>
-            <button class="pd-mini-btn ok" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('site_done', this.dataset.site)">Done</button>
-            <button class="pd-mini-btn bad" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('skip', this.dataset.site)">Skip</button>
-          </div>
-        </div>`).join('');
-    }
+          <span class="muted">${esc(c.eta_arrive_label)} (~${c.stay_mins}m)</span>
+        </div>
+        <div class="muted" style="margin-top:2px">${c.open_count} open (${c.prime_ticket_count} prime) ${idx>0 && c.drive_from_prev_mins ? '• +' + c.drive_from_prev_mins + 'm drive' : ''}</div>
+        <div class="row" style="margin-top:5px;gap:4px;justify-content:flex-start" onclick="event.stopPropagation()">
+          <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('move_up', this.dataset.site)">↑</button>
+          <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('move_down', this.dataset.site)">↓</button>
+          <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" data-pin="${pdAttr(c.pinned_time || '')}" onclick="pdPinPrompt(this.dataset.site, this.dataset.pin)">Pin</button>
+          <button class="pd-mini-btn ok" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('site_done', this.dataset.site)">Done</button>
+          <button class="pd-mini-btn bad" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('skip', this.dataset.site)">Skip</button>
+        </div>
+      </div>`).join('') : '<div class="muted">No stops remaining today.</div>';
   }
 
-  // 8. Missed / Emerging Sites Radar
+  // Corridor & Emerging Radar
+  const renderRadarCard = (r) => `
+    <div class="pd-radar-item ${esc(r.category)}">
+      <div class="row">
+        <div>
+          <span class="badge ${r.category === 'emerging' ? 'P0' : (r.category === 'corridor' ? 'P2' : 'P1')}">${esc(r.badge)}</span>
+          <strong style="margin-left:4px">${esc(r.site)}</strong>
+        </div>
+        <div class="row" style="gap:4px">
+          <button class="pd-mini-btn ok" data-site="${pdAttr(r.site)}" onclick="pdRouteAction('${r.already_in_route ? 'bump_next' : 'add_site'}', this.dataset.site)">${r.already_in_route ? 'Next' : '+ Add'}</button>
+          <button class="pd-mini-btn" data-site="${pdAttr(r.site)}" onclick="pdSelectSite(this.dataset.site, true)">Rooms</button>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:2px">${esc(r.reason)} (${r.open_count} open)</div>
+    </div>`;
   const radEl = document.getElementById('pd-radar-list');
   const radCnt = document.getElementById('pd-radar-count');
   const radar = pd.radar || [];
   if (radCnt) radCnt.textContent = `${radar.length} flagged`;
-  if (radEl) {
-    if (!radar.length) {
-      radEl.innerHTML = '<div class="muted">All nearby corridor and primary-zone sites look covered.</div>';
-    } else {
-      radEl.innerHTML = radar.map(r => `
-        <div class="pd-radar-item ${esc(r.category)}">
-          <div class="row">
-            <div>
-              <span class="badge ${r.category === 'emerging' ? 'P0' : (r.category === 'corridor' ? 'P2' : 'P1')}">${esc(r.badge)}</span>
-              <strong style="margin-left:4px">${esc(r.site)}</strong>
-            </div>
-            <div class="row" style="gap:4px">
-              <button class="pd-mini-btn ok" data-site="${pdAttr(r.site)}" onclick="pdRouteAction('${r.already_in_route ? 'bump_next' : 'add_site'}', this.dataset.site)">${r.already_in_route ? 'Move Next' : '+ Add'}</button>
-              <button class="pd-mini-btn" data-site="${pdAttr(r.site)}" onclick="pdSelectSite(this.dataset.site)">View</button>
-            </div>
-          </div>
-          <div class="muted" style="margin-top:3px">${esc(r.reason)} (${r.open_count} open)</div>
-        </div>`).join('');
-    }
-  }
+  if (radEl) radEl.innerHTML = radar.length ? radar.slice(0, 6).map(renderRadarCard).join('') : '<div class="muted">No overlooked corridor or emerging sites.</div>';
 
-  // 9. Collapsible General (Non-Site) Comms Drawer (IDEA-030 de-noised Route view)
   const gcCard = document.getElementById('pd-general-comms-card');
   const gcList = document.getElementById('pd-general-comms-list');
   const gcCnt = document.getElementById('pd-general-comms-count');
@@ -532,42 +693,255 @@ function renderPhaseD(data) {
           <input type="checkbox" ${c.checked ? 'checked' : ''} onchange="toggleItem('comms:${pdAttr(c.id)}', this.checked)">
           <div style="flex:1">
             <span class="badge ${esc(c.urgency || 'P1')}">${esc(c.source)}</span>
-            ${c.url ? `<a href="${esc(c.url)}" target="_blank"><strong>${esc(c.title_display)}</strong></a>` : `<strong>${esc(c.title_display)}</strong>`}
+            <strong>${esc(c.title_display)}</strong>
             <div class="muted">${esc(c.snippet_display)}</div>
           </div>
         </div>`).join('');
+    } else gcCard.style.display = 'none';
+  }
+
+  // ===== MODE 2: ON-SITE (ROOM-BY-ROOM COCKPIT) =====
+  const swEl = document.getElementById('pd-onsite-switcher');
+  if (swEl) {
+    swEl.innerHTML = todayCards.map((c, idx) => `
+      <button class="pd-mini-btn ${c.site === selSite ? 'active' : (c.is_current_site ? 'ok' : '')}" data-site="${pdAttr(c.site)}" onclick="pdSelectSite(this.dataset.site, false)">
+        ${c.is_current_site ? '📍 ' : '#' + (idx + 1) + ' '}${esc(c.site)} (${c.open_count})
+      </button>`).join('');
+  }
+
+  const ck = document.getElementById('pd-cockpit');
+  const activeCard = selSite ? bySite[selSite] : null;
+  if (ck) {
+    if (!activeCard) {
+      ck.innerHTML = '<div class="muted">Select a building above to open its room-by-room checklist.</div>';
     } else {
-      gcCard.style.display = 'none';
+      ck.className = 'pd-cockpit' + (activeCard.is_current_site ? ' onsite' : '');
+      const allTix = activeCard.tickets || [];
+      const primeTix = allTix.filter(t => !t.checked && t.prime_driver);
+      const secondaryTix = allTix.filter(t => !t.checked && !t.prime_driver);
+      const doneTix = allTix.filter(t => t.checked);
+
+      const stayBtns = [15, 30, 45, 60].map(m =>
+        `<button class="pd-mini-btn ${activeCard.stay_override_mins === m ? 'active' : ''}" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('set_stay', this.dataset.site, {minutes:${m}})">${m}m</button>`
+      ).join('');
+
+      const meetupsHtml = (activeCard.meetups || []).length ? `
+        <div class="pd-meetup-box">
+          <strong>🕒 Scheduled Meetups / Prep Windows</strong>
+          ${activeCard.meetups.map(m => `<div style="margin-top:3px;font-size:0.86rem"><span class="badge pd-status-${esc(activeCard.schedule_status)}">${esc(m.time_label)}</span> <strong>${esc(m.title)}</strong></div>`).join('')}
+        </div>` : '';
+
+      const siteComms = (activeCard.comms || []).filter(c => !c.checked);
+      const commsHtml = siteComms.length ? `
+        <div class="pd-section-title">Building Teams / Outlook Asks (${siteComms.length})</div>
+        ${siteComms.map(c => `
+          <div class="ticket-row">
+            <input type="checkbox" onchange="toggleItem('comms:${pdAttr(c.id)}', this.checked)">
+            <div style="flex:1"><span class="badge ${esc(c.urgency||'P1')}">${esc(c.source)}</span> <strong>${esc(c.title_display)}</strong><div class="muted">${esc(c.snippet_display)}</div></div>
+          </div>`).join('')}` : '';
+
+      ck.innerHTML = `
+        <div class="row" style="align-items:flex-start">
+          <div>
+            <div class="pill-list" style="margin:0 0 5px">
+              ${activeCard.is_current_site ? `<span class="badge ok">📍 ON SITE${activeCard.arrived_label ? ' • ' + esc(activeCard.arrived_label) : ''}</span>` : `<span class="badge P2">STOP #${activeCard.stop_number || '—'} • ETA ${esc(activeCard.eta_arrive_label || '?')}</span>`}
+              ${pdRenderPrimeBadges(activeCard.prime_badges)}
+            </div>
+            <h2 style="margin:0;font-size:1.22rem">${esc(activeCard.site)}</h2>
+            <div class="muted">${esc(activeCard.address || '')} • Stay est: ~${activeCard.stay_mins}m • ${activeCard.open_count} open</div>
+          </div>
+          <div class="row" style="gap:6px">
+            ${activeCard.site_maps_url ? `<a class="btn" href="${esc(activeCard.site_maps_url)}" target="_blank">Maps</a>` : ''}
+            <button class="btn primary" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('site_done', this.dataset.site)">✓ Site Done &amp; Next</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top:8px;gap:6px;justify-content:space-between">
+          <div class="row" style="gap:5px">
+            ${activeCard.is_current_site
+              ? `<button class="pd-mini-btn" onclick="pdRouteAction('clear_current','')">Leave Site</button>`
+              : `<button class="pd-mini-btn ok" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('set_current', this.dataset.site)">📍 I'm Here</button>`}
+            <button class="pd-mini-btn" data-site="${pdAttr(activeCard.site)}" data-pin="${pdAttr(activeCard.pinned_time||'')}" onclick="pdPinPrompt(this.dataset.site, this.dataset.pin)">🕒 Pin Time</button>
+            <button class="pd-mini-btn bad" data-site="${pdAttr(activeCard.site)}" onclick="pdRouteAction('skip', this.dataset.site)">Skip</button>
+          </div>
+          <div class="row" style="gap:4px">
+            <span class="muted">Est. Stay:</span> ${stayBtns}
+          </div>
+        </div>
+        ${(activeCard.gear_list || []).length ? `<div class="pill-list" style="margin-top:8px"><strong>Pack:</strong> ${activeCard.gear_list.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>` : ''}
+        ${(activeCard.prep_notes || []).length ? `<div class="muted" style="margin-top:3px"><strong>Notes:</strong> ${esc(activeCard.prep_notes.join(' • '))}</div>` : ''}
+        <div class="pd-room-done-bar" style="margin-top:6px">
+          <input type="text" id="pd-checkin-note-input" value="${pdAttr(activeCard.check_in_note || '')}" placeholder="Front-office / building note for today...">
+          <button class="pd-mini-btn" data-site="${pdAttr(activeCard.site)}" onclick="pdSaveNote(this.dataset.site)">Save Note</button>
+        </div>
+        ${meetupsHtml}
+        ${commsHtml}
+
+        ${primeTix.length ? `
+          <div class="pd-prime-box">
+            <strong>🎯 Prime Drivers — Do First (${primeTix.length})</strong>
+            ${primeTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('')}
+          </div>` : ''}
+
+        <div class="pd-section-title">➕ While You're Here — Secondary &amp; Batch (${secondaryTix.length})</div>
+        ${secondaryTix.length ? secondaryTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('') : '<div class="muted">No secondary tickets open at this site.</div>'}
+
+        ${doneTix.length ? `
+          <details style="margin-top:10px">
+            <summary class="muted" style="cursor:pointer">Completed Tickets Here (${doneTix.length})</summary>
+            ${doneTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('')}
+          </details>` : ''}
+      `;
     }
   }
 
-  // 10. Completed & Skipped Strip
-  const compCard = document.getElementById('pd-completed-card');
-  const compStrip = document.getElementById('pd-completed-strip');
-  const skipStrip = document.getElementById('pd-skipped-strip');
-  const compMeta = document.getElementById('pd-completed-meta');
+  // ===== MODE 3: DESK / SIT-DOWN (PENDING NOTES & FOLLOW-UPS) =====
+  const notesList = pd.pending_room_notes || [];
+  const dqMeta = document.getElementById('pd-desk-queue-meta');
+  const dqEl = document.getElementById('pd-desk-notes-list');
+  if (dqMeta) dqMeta.textContent = `${notesList.length} pending Freshservice update(s)`;
+  if (dqEl) {
+    if (!notesList.length) {
+      dqEl.innerHTML = '<div class="muted">All caught up! Mark any room done from the On-Site view (or text <code>wd room-done &lt;ticket#&gt; &lt;shorthand&gt;</code> on Signal) and it will queue right here for 1-click AI note drafting.</div>';
+    } else {
+      dqEl.innerHTML = notesList.map(n => `
+        <div class="site-card" style="margin-bottom:10px">
+          <div class="row">
+            <div>
+              <span class="badge warn">PENDING LOG</span>
+              ${n.room ? `<span class="pd-room-badge">Rm ${esc(n.room)}</span>` : ''}
+              ${n.url ? `<a href="${esc(n.url)}" target="_blank"><strong>#${esc(n.ticket_id)}</strong></a>` : `<strong>#${esc(n.ticket_id)}</strong>`}
+              <strong>${esc(n.site)}</strong> — ${esc(n.subject)}
+              <span class="muted">(${esc(n.source)} @ ${esc(n.done_label || 'today')})</span>
+            </div>
+            <div class="row" style="gap:6px">
+              <button class="btn primary" onclick="pdDraftRoomNotes('${pdAttr(n.ticket_id)}', this)">✨ Draft Notes (Local AI)</button>
+              <button class="btn" style="border-color:var(--ok);color:#56d364" onclick="pdMarkRoomLogged('${pdAttr(n.ticket_id)}')">✓ Logged in Freshservice</button>
+            </div>
+          </div>
+          <div class="pd-room-done-bar" style="margin-top:6px">
+            <span class="muted">Shorthand:</span>
+            <input type="text" id="pd-desk-short-${pdAttr(n.ticket_id)}" value="${pdAttr(n.shorthand || '')}" placeholder="Add/edit hallway shorthand before drafting...">
+          </div>
+          ${(n.internal_draft || n.staff_draft) ? `
+          <div class="pd-draft-grid">
+            <div class="pd-draft-box">
+              <div class="row" style="margin-bottom:4px">
+                <strong style="font-size:0.82rem">Internal Tech Note</strong>
+                <button class="pd-mini-btn ok" onclick="pdCopyText('pd-int-${pdAttr(n.ticket_id)}', this)">Copy Tech Note</button>
+              </div>
+              <textarea id="pd-int-${pdAttr(n.ticket_id)}">${esc(n.internal_draft || '')}</textarea>
+            </div>
+            <div class="pd-draft-box">
+              <div class="row" style="margin-bottom:4px">
+                <strong style="font-size:0.82rem">Staff-Safe Closing / Follow-Up</strong>
+                <button class="pd-mini-btn ok" onclick="pdCopyText('pd-stf-${pdAttr(n.ticket_id)}', this)">Copy Staff Reply</button>
+              </div>
+              <textarea id="pd-stf-${pdAttr(n.ticket_id)}">${esc(n.staff_draft || '')}</textarea>
+            </div>
+          </div>` : ''}
+        </div>`).join('');
+    }
+  }
+
+  const agList = pd.aging_tickets || [];
+  const agCnt = document.getElementById('pd-aging-count');
+  const agEl = document.getElementById('pd-aging-list');
+  if (agCnt) agCnt.textContent = `${agList.length} item(s)`;
+  if (agEl) {
+    agEl.innerHTML = agList.length ? agList.map(t => `
+      <div class="ticket-row">
+        <div style="flex:1">
+          <span class="badge ${t.ready_to_close ? 'P3' : 'P2'}">${t.ready_to_close ? 'CLOSEABLE' : (t.days_waiting + 'd WAITING')}</span>
+          ${t.url ? `<a href="${esc(t.url)}" target="_blank"><strong>#${esc(t.id)}</strong></a>` : `<strong>#${esc(t.id)}</strong>`}
+          ${esc(t.subject_display)}
+          <div class="muted">${esc(t.site)}${t.room_display ? ' • Rm ' + esc(t.room_display) : ''} • ${esc(t.status)}</div>
+        </div>
+        <button class="pd-mini-btn ok" onclick="jumpDraft('${pdAttr(t.id)}')">Draft</button>
+      </div>`).join('') : '<div class="muted">No stale or ready-to-close tickets.</div>';
+  }
+
+  const dcEl = document.getElementById('pd-desk-comms-list');
+  if (dcEl) {
+    const openC = (data.comms_tasks || []).filter(c => !c.checked).slice(0, 12);
+    dcEl.innerHTML = openC.length ? openC.map(c => `
+      <div class="ticket-row">
+        <input type="checkbox" onchange="toggleItem('comms:${pdAttr(c.id)}', this.checked)">
+        <div style="flex:1">
+          <span class="badge ${esc(c.urgency||'P1')}">${esc(c.source)}</span>
+          <strong>${esc(c.title_display)}</strong>
+          <div class="muted">${esc(c.site || '')} • ${esc(c.snippet_display)}</div>
+        </div>
+      </div>`).join('') : '<div class="muted">No open Teams/Outlook asks.</div>';
+  }
+
+  // ===== MODE 4: END OF DAY / PLAN TOMORROW =====
+  const eodRem = document.getElementById('pd-eod-reminders');
+  if (eodRem) {
+    eodRem.innerHTML = notesList.length ? `
+      <div class="pd-alert-banner tight">
+        <div class="row">
+          <strong>📝 Reminder: You still have ${notesList.length} finished room(s) waiting to be pasted into Freshservice.</strong>
+          <button class="pd-mini-btn warn" onclick="pdSwitchMode('desk', true)">Open Desk Notes Queue →</button>
+        </div>
+      </div>` : '';
+  }
+
+  const ovList = pd.overflow_sites || [];
+  const ovMeta = document.getElementById('pd-overflow-meta');
+  const ovEl = document.getElementById('pd-overflow-list');
+  if (ovMeta) ovMeta.textContent = `${ovList.length} site(s) past 4:00 PM`;
+  if (ovEl) {
+    ovEl.innerHTML = ovList.length ? ovList.map(s => `
+      <div class="pd-stop-item">
+        <div class="row">
+          <div>
+            <strong>${esc(s.site)}</strong>
+            <span class="muted">(${s.open_count} open • ~${s.stay_mins}m)</span>
+            ${pdRenderPrimeBadges(s.prime_badges)}
+          </div>
+          <div class="row" style="gap:4px">
+            <button class="pd-mini-btn ${s.pinned_for_tomorrow ? 'ok' : 'warn'}" data-site="${pdAttr(s.site)}" onclick="pdTomorrowAction('set_start', this.dataset.site)">📌 Start Tomorrow</button>
+            <button class="pd-mini-btn" data-site="${pdAttr(s.site)}" onclick="pdTomorrowAction('add', this.dataset.site)">+ Pin Tomorrow</button>
+          </div>
+        </div>
+      </div>`).join('') : '<div class="muted">All active stops fit within today\'s 7:00 AM – 4:00 PM schedule!</div>';
+  }
+
   const compList = pd.completed_sites || [];
   const skipList = pd.skipped_sites || [];
-  if (compCard && compStrip && skipStrip) {
-    if (!compList.length && !skipList.length) {
-      compCard.style.display = 'none';
-    } else {
-      compCard.style.display = 'block';
-      if (compMeta) compMeta.textContent = `${compList.length} completed • ${skipList.length} skipped`;
-      compStrip.innerHTML = compList.map(c => `
-        <span class="pd-chip">
-          <span class="badge ok" style="padding:1px 6px">✓</span>
-          <span>${esc(c.site)}</span>
-          <span class="muted">${esc(c.completed_label)}</span>
-          <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('site_reopen', this.dataset.site)">Reopen</button>
-        </span>`).join('');
-      skipStrip.innerHTML = skipList.map(s => `
-        <span class="pd-chip">
-          <span class="badge warn" style="padding:1px 6px">SKIP</span>
-          <span>${esc(s.site)} (${s.open_count})</span>
-          <button class="pd-mini-btn" data-site="${pdAttr(s.site)}" onclick="pdRouteAction('unskip', this.dataset.site)">Restore</button>
-        </span>`).join('');
-    }
+  const compMeta = document.getElementById('pd-completed-meta');
+  const compStrip = document.getElementById('pd-completed-strip');
+  const skipStrip = document.getElementById('pd-skipped-strip');
+  if (compMeta) compMeta.textContent = `${compList.length} done • ${skipList.length} skipped`;
+  if (compStrip) compStrip.innerHTML = compList.length ? compList.map(c => `
+    <span class="pd-chip"><span class="badge ok" style="padding:1px 6px">✓</span> ${esc(c.site)} <span class="muted">${esc(c.completed_label)}</span>
+    <button class="pd-mini-btn" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('site_reopen', this.dataset.site)">Reopen</button></span>`).join('') : '<span class="muted">No buildings marked done yet today.</span>';
+  if (skipStrip) skipStrip.innerHTML = skipList.map(s => `
+    <span class="pd-chip"><span class="badge warn" style="padding:1px 6px">SKIP</span> ${esc(s.site)} (${s.open_count})
+    <button class="pd-mini-btn warn" data-site="${pdAttr(s.site)}" onclick="pdTomorrowAction('add', this.dataset.site)">📌 Tomorrow</button>
+    <button class="pd-mini-btn" data-site="${pdAttr(s.site)}" onclick="pdRouteAction('unskip', this.dataset.site)">Restore</button></span>`).join('');
+
+  const tp = pd.tomorrow_plan || {};
+  const tpEl = document.getElementById('pd-tomorrow-plan');
+  if (tpEl) {
+    const pinned = tp.pinned_sites || [];
+    tpEl.innerHTML = pinned.length ? `
+      <div class="muted" style="margin-bottom:6px">Target Date: <strong>${esc(tp.target_date || 'Next Workday')}</strong>${tp.start_site ? ' • Stop #1: <strong>' + esc(tp.start_site) + '</strong>' : ''}</div>
+      <div class="pd-chip-strip">
+        ${pinned.map(s => `<span class="pd-chip">${tp.start_site === s ? '<span class="badge ok">START #1</span>' : '📌'} ${esc(s)} <button class="pd-mini-btn bad" data-site="${pdAttr(s)}" onclick="pdTomorrowAction('remove', this.dataset.site)">×</button></span>`).join('')}
+      </div>` : '<div class="muted">No stops pinned for tomorrow yet. Click <strong>Start Tomorrow</strong> or <strong>+ Pin Tomorrow</strong> on any overflow or skipped school.</div>';
+  }
+
+  const eodRad = document.getElementById('pd-eod-radar-list');
+  if (eodRad) {
+    eodRad.innerHTML = radar.length ? radar.slice(0, 6).map(r => `
+      <div class="pd-radar-item ${esc(r.category)}">
+        <div class="row">
+          <div><span class="badge ${r.category === 'emerging' ? 'P0' : 'P1'}">${esc(r.badge)}</span> <strong>${esc(r.site)}</strong></div>
+          <button class="pd-mini-btn warn" data-site="${pdAttr(r.site)}" onclick="pdTomorrowAction('add', this.dataset.site)">📌 Tomorrow</button>
+        </div>
+        <div class="muted">${esc(r.reason)}</div>
+      </div>`).join('') : '<div class="muted">Nothing missed or unassigned flagged.</div>';
   }
 }
 
@@ -594,9 +968,8 @@ function renderPhaseD(data) {
 
 
 def inject_phase_d_dashboard(html: str) -> str:
-    """Inject Phase D CSS, One-Pane Route HTML, and Controller JS into server.py DASHBOARD_HTML."""
     out = html
-    if "/* Phase D Field-Friendly One-Pane Layout */" not in out:
+    if "/* Phase D.2 Zero-Scroll Field-Flow Layout */" not in out:
         out = out.replace("</style>", PHASE_D_CSS + "\n</style>", 1)
 
     pane_pat = re.compile(r'<section id="pane-route" class="pane active">.*?</section>', re.S)

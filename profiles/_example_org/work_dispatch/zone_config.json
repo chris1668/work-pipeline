@@ -76,20 +76,28 @@
     "default_radius_m": 250
   },
   "routing": {
+    "workday_start_time": "07:00",
+    "workday_end_time": "16:00",
+    "lunch_window_start": "11:00",
+    "lunch_window_end": "13:00",
+    "lunch_duration_mins": 60,
+    "break_count": 2,
+    "break_duration_mins": 15,
+    "max_daily_stops": 8,
     "road_factor": 1.28,
     "avg_speed_mph": 26.0,
     "parking_buffer_mins": 4,
     "corridor_radius_miles": 3.0,
     "default_stay_mins": 15,
-    "max_stay_mins": 95,
+    "max_stay_mins": 75,
     "meetup_default_mins": 30,
     "tight_buffer_mins": 10,
     "tier_minutes": {
-      "P0": 30,
-      "P1": 20,
-      "P2": 14,
-      "P3": 8,
-      "deprioritized": 6
+      "P0": 28,
+      "P1": 18,
+      "P2": 12,
+      "P3": 7,
+      "deprioritized": 5
     }
   }
 }
