@@ -109,6 +109,20 @@ AFFECTED_STAFF_TITLE_RE = re.compile(
     r"\b(?:for|teacher|staff|help(?:ing)?|see|contact|user|with|ask\s+for)\s*[:\-]?\s*"
     r"((?:Ms\.?|Mrs\.?|Mr\.?|Mx\.?|Dr\.?)\s+[A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)\b"
 )
+AFFECTED_STAFF_FOR_RE = re.compile(
+    r"\b(?:for|helping|teacher|contact|user|with|assist(?:ing)?)\s+([A-Z][a-z]{2,18}(?:\s+[A-Z][a-z]{2,18})?)\b"
+)
+STAFF_NAME_STOPWORDS = {
+    "windows", "chromebook", "chromebooks", "macbook", "ipad", "ipads", "laptop", "desktop",
+    "projector", "printer", "printers", "room", "portable", "office", "library", "gym",
+    "cafeteria", "commons", "staff", "student", "students", "class", "classroom", "school",
+    "elementary", "middle", "high", "district", "building", "campus", "testing", "meeting",
+    "support", "help", "please", "thanks", "thank", "morning", "afternoon", "today", "tomorrow",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "screenbeam", "miracast", "papercut",
+    "jamf", "intune", "google", "microsoft", "apple", "chrome", "teams", "outlook", "freshservice",
+    "wifi", "network", "internet", "audio", "display", "smartboard", "cart", "loaner", "charger",
+    "south", "north", "east", "west", "main", "front", "media", "center", "band", "choir",
+}
 AFFECTED_STAFF_LABEL_RE = re.compile(
     r"\b(?:affected\s+(?:user|staff|teacher)|teacher|staff\s+member|end\s+user)\s*[:\-]\s*"
     r"([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)\b"
@@ -413,6 +427,13 @@ def classify_ticket_prime_and_context(ticket: dict[str, Any], clean_fn, safe_scr
         m_st = AFFECTED_STAFF_TITLE_RE.search(blob) or AFFECTED_STAFF_LABEL_RE.search(blob)
         if m_st:
             raw_staff = m_st.group(1).strip()
+        else:
+            for m_f in AFFECTED_STAFF_FOR_RE.finditer(blob):
+                cand = m_f.group(1).strip()
+                parts = [w.lower() for w in cand.split()]
+                if parts and not any(w in STAFF_NAME_STOPWORDS for w in parts):
+                    raw_staff = cand
+                    break
 
     if raw_staff:
         staff_display = "Staff noted (Safe Screen ON)" if safe_screen else raw_staff
@@ -1331,9 +1352,14 @@ def build_phase_d_enrichment(
             and (t.get("prime_driver") or (baseline_tids and str(t.get("id")) not in baseline_tids))
         ]
         if new_here:
+            preview = ", ".join(
+                f"#{t['id']}" + (f" (Rm {t['room_display']})" if t.get("room_display") else "")
+                for t in new_here[:3]
+            )
+            extra_more = f" +{len(new_here) - 3} more" if len(new_here) > 3 else ""
             before_leave_alerts.append({
                 "kind": "prime_here",
-                "message": f"{len(new_here)} Prime / new ticket(s) still open at {cur_card['site']} before you roll out.",
+                "message": f"{len(new_here)} Prime / new ticket(s) still open at {cur_card['site']} before you roll out: {preview}{extra_more}.",
             })
         if cur_card.get("open_comms_count"):
             before_leave_alerts.append({
@@ -1512,6 +1538,22 @@ def mark_room_logged(profile_dir: pathlib.Path, ticket_id: str, logged: bool = T
     return {"ok": True, "ticket_id": target_key, "logged": bool(logged)}
 
 
+def load_voice_profile(profile_dir: pathlib.Path) -> dict[str, str]:
+    ov = eng.load_local_override(profile_dir)
+    return {
+        "voice_style": str(ov.get("draft_voice_style") or "").strip(),
+        "closing_signature": str(ov.get("draft_closing_signature") or "").strip(),
+    }
+
+
+def save_voice_profile(profile_dir: pathlib.Path, voice_style: str = "", closing_signature: str = "") -> dict[str, Any]:
+    ov = eng.load_local_override(profile_dir)
+    ov["draft_voice_style"] = str(voice_style or "").strip()[:400]
+    ov["draft_closing_signature"] = str(closing_signature or "").strip()[:120]
+    eng.save_local_override(profile_dir, ov)
+    return {"ok": True, "voice_profile": load_voice_profile(profile_dir)}
+
+
 def draft_room_notes_local(profile_dir: pathlib.Path, ticket_id: str, shorthand: str = "") -> dict[str, Any]:
     """Generate BOTH an Internal Tech Note and a Staff-Safe Closing/Follow-Up message using 100% local Ollama,
     with a crisp deterministic fallback if Ollama is offline.
@@ -1533,6 +1575,9 @@ def draft_room_notes_local(profile_dir: pathlib.Path, ticket_id: str, shorthand:
 
     ext_refs = km.search(profile_dir, f"{subject} {notes_raw}", staff_safe_only=True, limit=2)
     ext_block = "\n".join(f"- {r['title']}: {r['url']}" for r in ext_refs) or "- None"
+    voice_prof = load_voice_profile(profile_dir)
+    style_dir = voice_prof.get("voice_style") or "Friendly, direct, practical K-12 field technician voice (short sentences, no corporate fluff)."
+    sig_line = voice_prof.get("closing_signature") or ""
 
     sys_prompt = (
         "You are an IT Field Support Technician writing two concise entries for a helpdesk ticket based on quick hallway shorthand. "
@@ -1541,10 +1586,12 @@ def draft_room_notes_local(profile_dir: pathlib.Path, ticket_id: str, shorthand:
         "2) 'staff_reply': Short, friendly, plain-English update or closing confirmation (3-4 sentences max) in a natural approachable field-tech voice. "
         "NEVER include internal admin commands, Jamf/Intune/LAPS/sudo steps, or internal-only links in 'staff_reply'."
     )
+    sig_hint = f"\nPreferred Sign-Off: {sig_line}" if sig_line else ""
     user_prompt = (
         f"Ticket: #{target_key}\nSite: {site} | Room: {room or 'Not specified'}\n"
         f"Subject: {subject}\nContext: {snippet}\n"
         f"Tech Field Shorthand: {notes_raw or 'Visited room, verified issue, completed on-site troubleshooting.'}\n"
+        f"Preferred Writing Style: {style_dir}{sig_hint}\n"
         f"Optional Staff-Safe KB Links:\n{ext_block}"
     )
 
@@ -1573,9 +1620,10 @@ def draft_room_notes_local(profile_dir: pathlib.Path, ticket_id: str, shorthand:
     if not staff_reply:
         rm_str = f" in Room {room}" if room else ""
         action_line = f" ({notes_raw})" if notes_raw else ""
+        sig_suffix = f"\n\n{sig_line}" if sig_line else ""
         staff_reply = (
             f"Hi there — I stopped by{rm_str} to take care of this issue{action_line} and verified everything is working properly. "
-            f"Please give it a quick test when you have a moment and let me know if anything else pops up; otherwise I will go ahead and close this ticket out."
+            f"Please give it a quick test when you have a moment and let me know if anything else pops up; otherwise I will go ahead and close this ticket out.{sig_suffix}"
         )
 
     # Audience firewall check on staff_reply

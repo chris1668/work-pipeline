@@ -688,6 +688,8 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, pd.draft_room_notes_local(profile_dir, str(body.get("ticket_id", "")), str(body.get("shorthand", ""))))
             elif post_route == "/api/route/room-logged":
                 self._send_json(200, pd.mark_room_logged(profile_dir, str(body.get("ticket_id", "")), bool(body.get("logged", True))))
+            elif post_route == "/api/route/voice-style":
+                self._send_json(200, pd.save_voice_profile(profile_dir, str(body.get("voice_style", "")), str(body.get("closing_signature", ""))))
             elif post_route == "/api/route/tomorrow":
                 self._send_json(200, pd.manage_tomorrow_plan(profile_dir, body))
             elif post_route == "/api/route/reset":

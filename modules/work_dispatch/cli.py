@@ -403,7 +403,7 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
             plan_next = eng.build_daily_plan(prof_d, safe_screen=True)
             assert plan_next["phase_d"]["start_anchor"] and plan_next["phase_d"]["start_anchor"]["site"] == "Cedar Elementary", "Tomorrow pin must survive nightly wipe!"
 
-    print("[SELFTEST PASS] Phase A+B+C.2+D.2 OK: 7-4 Schedule/Lunch/Breaks, Malware Prime Drivers, Room-Done Queue, Tomorrow Persistence & All Prior Checks.")
+    print("[SELFTEST PASS] Phase A+B+C.2+D.2+Tuning OK: 7-4 Schedule/Lunch/Breaks, Malware Prime Drivers, Voice Profile, Room-Done Queue & Tomorrow Pins.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:

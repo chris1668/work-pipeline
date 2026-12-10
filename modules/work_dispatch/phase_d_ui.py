@@ -76,6 +76,18 @@ PHASE_D_CSS = r"""
 .pd-status-tight{background:rgba(210,153,34,.2);color:#e3b341;border:1px solid var(--warn)}
 .pd-status-at_risk{background:rgba(248,81,73,.2);color:#ff7b72;border:1px solid var(--bad)}
 .pd-status-flexible{background:#21262d;color:var(--muted);border:1px solid var(--border)}
+/* Phase D.2 Mobile Touch Polish */
+.pd-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:4px;vertical-align:middle}
+.pd-live-dot.paused{background:var(--warn)}
+@media(max-width:640px){
+  header{padding:10px 12px}
+  main{padding:10px 10px 44px}
+  .pd-mode-bar{position:sticky;top:0;z-index:25;padding:6px 8px;backdrop-filter:blur(6px)}
+  .pd-mode-btn{padding:8px 10px;font-size:0.8rem;min-height:36px}
+  .pd-mini-btn{padding:6px 10px;font-size:0.78rem;min-height:34px}
+  .pd-tl-step{min-width:154px}
+}
+
 """
 
 PHASE_D_PANE_HTML = r"""
@@ -93,6 +105,7 @@ PHASE_D_PANE_HTML = r"""
         <button class="pd-mini-btn" id="pd-brk-1" onclick="pdRouteAction('toggle_break','',{break_num:1})">☕ Brk 1</button>
         <button class="pd-mini-btn" id="pd-brk-2" onclick="pdRouteAction('toggle_break','',{break_num:2})">☕ Brk 2</button>
         <button class="pd-mini-btn" id="pd-lunch-btn" onclick="pdLunchPrompt()">🍽️ Lunch</button>
+        <button class="pd-mini-btn" id="pd-live-toggle" onclick="pdToggleAutoRefresh()" title="Auto-refresh every 45s (auto-pauses while typing)"><span class="pd-live-dot" id="pd-live-dot"></span>Live 45s</button>
         <button class="pd-mini-btn" onclick="pdRouteAction('reset','')">Reset</button>
       </div>
     </div>
@@ -193,8 +206,21 @@ PHASE_D_PANE_HTML = r"""
             <strong>Pending Ticket Notes &amp; Closing Queue</strong>
             <span class="muted" style="margin-left:8px">Rooms marked done on-site or via Signal (<code>wd room-done &lt;id&gt; &lt;notes&gt;</code>)</span>
           </div>
-          <span id="pd-desk-queue-meta" class="muted"></span>
+          <div class="row" style="gap:6px">
+            <span id="pd-desk-queue-meta" class="muted"></span>
+            <button class="pd-mini-btn ok" id="pd-draft-all-btn" onclick="pdDraftAllPending(this)">✨ Draft All Pending</button>
+          </div>
         </div>
+        <details id="pd-voice-drawer" style="margin-bottom:10px;background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:7px 10px">
+          <summary style="cursor:pointer;font-size:0.84rem;font-weight:700">✍️ My Drafting Style &amp; Sign-Off <span class="muted" style="font-weight:400">(saved strictly locally in gitignored local_override.json)</span></summary>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
+            <input type="text" id="pd-voice-style" placeholder="Style hint (e.g. concise, friendly, casual IT tech voice, bullet internal notes, ask for prep period if needed)...">
+            <div class="row" style="gap:6px">
+              <input type="text" id="pd-voice-sig" style="flex:1" placeholder="Optional staff reply sign-off (e.g. Thanks, Chris)">
+              <button class="pd-mini-btn ok" onclick="pdSaveVoiceProfile(this)">Save Style Locally</button>
+            </div>
+          </div>
+        </details>
         <div id="pd-desk-notes-list" class="muted">No rooms waiting for ticket notes right now.</div>
       </div>
 
@@ -343,6 +369,58 @@ async function pdDraftRoomNotes(ticketId, btnEl) {
   } finally {
     if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
   }
+}
+
+async function pdSaveVoiceProfile(btnEl) {
+  const vs = (document.getElementById('pd-voice-style') || {}).value || '';
+  const sg = (document.getElementById('pd-voice-sig') || {}).value || '';
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Saving...'; }
+  try {
+    await pdPostJson('/api/route/voice-style', { voice_style: vs.trim(), closing_signature: sg.trim() });
+    if (btnEl) { btnEl.textContent = 'Saved!'; setTimeout(() => { btnEl.textContent = orig; }, 1200); }
+    await loadState();
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function pdDraftAllPending(btnEl) {
+  const list = (STATE && STATE.phase_d && STATE.phase_d.pending_room_notes) || [];
+  const need = list.filter(n => !n.internal_draft || !n.staff_draft);
+  const targets = need.length ? need : list;
+  if (!targets.length) { alert('No pending room notes to draft.'); return; }
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) btnEl.disabled = true;
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      const n = targets[i];
+      if (btnEl) btnEl.textContent = `Drafting ${i + 1}/${targets.length}...`;
+      const inp = document.getElementById('pd-desk-short-' + n.ticket_id);
+      const shorthand = inp ? inp.value.trim() : (n.shorthand || '');
+      await pdPostJson('/api/route/room-draft', { ticket_id: n.ticket_id, shorthand: shorthand });
+    }
+    await loadState();
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+window.__pdAutoRefreshOn = true;
+function pdToggleAutoRefresh() {
+  window.__pdAutoRefreshOn = !window.__pdAutoRefreshOn;
+  const dot = document.getElementById('pd-live-dot');
+  const btn = document.getElementById('pd-live-toggle');
+  if (dot) dot.className = 'pd-live-dot' + (window.__pdAutoRefreshOn ? '' : ' paused');
+  if (btn) btn.innerHTML = `<span class="pd-live-dot${window.__pdAutoRefreshOn ? '' : ' paused'}" id="pd-live-dot"></span>${window.__pdAutoRefreshOn ? 'Live 45s' : 'Paused'}`;
+}
+
+function pdHasUnsavedEdits() {
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
+  const dirty = Array.from(document.querySelectorAll('#pane-route input[type="text"], #pane-route textarea'))
+    .some(el => el.id !== 'pd-site-input' && el.value !== el.defaultValue);
+  return dirty;
 }
 
 async function pdMarkRoomLogged(ticketId) {
@@ -796,6 +874,17 @@ function renderPhaseD(data) {
 
   // ===== MODE 3: DESK / SIT-DOWN (PENDING NOTES & FOLLOW-UPS) =====
   const notesList = pd.pending_room_notes || [];
+  const vp = pd.voice_profile || {};
+  const vsEl = document.getElementById('pd-voice-style');
+  const sgEl = document.getElementById('pd-voice-sig');
+  if (vsEl && document.activeElement !== vsEl && vsEl.value === vsEl.defaultValue) {
+    vsEl.value = vp.voice_style || '';
+    vsEl.defaultValue = vsEl.value;
+  }
+  if (sgEl && document.activeElement !== sgEl && sgEl.value === sgEl.defaultValue) {
+    sgEl.value = vp.closing_signature || '';
+    sgEl.defaultValue = sgEl.value;
+  }
   const dqMeta = document.getElementById('pd-desk-queue-meta');
   const dqEl = document.getElementById('pd-desk-notes-list');
   if (dqMeta) dqMeta.textContent = `${notesList.length} pending Freshservice update(s)`;
@@ -962,6 +1051,14 @@ function renderPhaseD(data) {
       try { renderPhaseD(STATE); } catch (e) {}
     }
   }, 450);
+  if (!window.__pdRefreshTimer) {
+    window.__pdRefreshTimer = setInterval(function() {
+      const pane = document.getElementById('pane-route');
+      if (!window.__pdAutoRefreshOn || document.hidden || !pane || !pane.classList.contains('active')) return;
+      if (pdHasUnsavedEdits()) return;
+      if (typeof window.loadState === 'function') window.loadState();
+    }, 45000);
+  }
 })();
 </script>
 """
