@@ -74,5 +74,22 @@
   },
   "geofence": {
     "default_radius_m": 250
+  },
+  "routing": {
+    "road_factor": 1.28,
+    "avg_speed_mph": 26.0,
+    "parking_buffer_mins": 4,
+    "corridor_radius_miles": 3.0,
+    "default_stay_mins": 15,
+    "max_stay_mins": 95,
+    "meetup_default_mins": 30,
+    "tight_buffer_mins": 10,
+    "tier_minutes": {
+      "P0": 30,
+      "P1": 20,
+      "P2": 14,
+      "P3": 8,
+      "deprioritized": 6
+    }
   }
 }

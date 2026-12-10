@@ -968,6 +968,8 @@ def _match_site_by_coords(lat: float, lon: float, zone_cfg: dict[str, Any], loca
 
 
 def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[str, Any]:
+    from modules.work_dispatch import phase_d as _pd
+
     zone_cfg = eng.load_zone_config(profile_dir)
     local_ov = eng.load_local_override(profile_dir)
 
@@ -1001,11 +1003,15 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
         log = {"date": today_iso, "events": []}
 
     st = eng.load_state(profile_dir)
+    ov = _pd.ensure_route_overrides(st)
     action = "ignored_non_work_zone"
     active_site = st.get("current_site", "")
 
     if event in ("leave", "exit"):
         if not matched_site or matched_site.lower() == active_site.lower():
+            departed_name = matched_site or active_site
+            if departed_name:
+                ov["departures"][departed_name] = now_iso
             st["current_site"] = ""
             eng.save_state(profile_dir, st)
             active_site = ""
@@ -1013,12 +1019,16 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
             log["events"].insert(0, {
                 "time": now_iso,
                 "event": "leave",
-                "site": matched_site or "Previous Site",
+                "site": departed_name or "Previous Site",
                 "source": ev_type,
                 "method": match_method,
             })
     elif matched_site:
         st["current_site"] = matched_site
+        # Phase D: record arrival timestamp (school name + time only, zero GPS) & unskip/re-activate if needed
+        ov["arrivals"].setdefault(matched_site, now_iso)
+        ov["skipped_sites"] = [s for s in ov.get("skipped_sites", []) if s.lower() != matched_site.lower()]
+        ov["completed_sites"].pop(matched_site, None)
         eng.save_state(profile_dir, st)
         active_site = matched_site
         action = "pinned_current_site"

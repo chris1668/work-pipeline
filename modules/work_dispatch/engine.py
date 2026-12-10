@@ -133,6 +133,8 @@ def _default_state() -> dict[str, Any]:
         "second_brain_notes": [],
         "tabs_health": {},
         "teams_thread_hashes": {},
+        "route_signals": [],
+        "route_overrides": {},
     }
 
 
@@ -491,7 +493,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
         save_state(profile_dir, st)
         return {"ok": True, "needs_login": True, "tab_id": tab_id}
 
-    counts = {"tickets": 0, "comms": 0, "meetings": 0, "alerts": 0, "kb_docs": 0, "teams_skipped": 0}
+    counts = {"tickets": 0, "comms": 0, "meetings": 0, "alerts": 0, "kb_docs": 0, "teams_skipped": 0, "route_signals": 0}
 
     if "tickets" in payload and isinstance(payload["tickets"], list):
         try:
@@ -506,6 +508,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
                 continue
             if not is_in_zone(raw, zone_cfg):
                 continue
+            prev_t = by_id.get(tid) or {}
             site = raw.get("site") or match_site(f"{raw.get('subject', '')} {raw.get('snippet', '')}", zone_cfg)
             scored = score_ticket_impact(raw, zone_cfg, summer_mode=summer_mode)
             by_id[tid] = {
@@ -522,6 +525,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
                 "priority": str(raw.get("priority") or "Medium"),
                 "days_waiting": int(raw.get("days_waiting") or 0),
                 **scored,
+                "first_seen_at": prev_t.get("first_seen_at") or now_iso,
                 "seen_at": now_iso,
             }
             counts["tickets"] += 1
@@ -570,6 +574,14 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
         if not allowed:
             counts["teams_skipped"] += 1
         else:
+            # Phase D: deterministically capture start-of-day & timed meetup anchors from thread messages
+            try:
+                from modules.work_dispatch import phase_d as _pd
+                sigs = _pd.capture_teams_thread_signals(st, th, zone_cfg, now_iso)
+                counts["route_signals"] = len(sigs)
+            except Exception:
+                pass
+
             chat_key = re.sub(r"[^a-z0-9]+", "-", th_title.lower()).strip("-") or "default"
             sig_blob = json.dumps(
                 {"m": th.get("messages") or [], "f": (th.get("fallback_text") or "")[-1200:]},
@@ -579,7 +591,20 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             hashes = st.setdefault("teams_thread_hashes", {})
             if hashes.get(chat_key) != h_now:
                 adhoc = extract_teams_tasks_local(profile_dir, th, zone_cfg)
-                by_id = {str(c.get("id")): c for c in st.get("comms_tasks", []) if c.get("id")}
+                checked_set = set(st.get("checked_ids", []))
+                # Retire stale unchecked ad-hoc items from this same Teams thread so duplicates don't pile up
+                by_id = {}
+                for c in st.get("comms_tasks", []):
+                    cid = str(c.get("id") or "")
+                    if not cid:
+                        continue
+                    same_thread = (
+                        cid.startswith("teams-adhoc-")
+                        and str(c.get("channel_name") or "").lower() == th_title.lower()
+                        and f"comms:{cid}" not in checked_set
+                    )
+                    if not same_thread:
+                        by_id[cid] = c
                 for item in adhoc:
                     item["seen_at"] = now_iso
                     item["channel_name"] = th_title
@@ -659,15 +684,23 @@ def set_current_site(profile_dir: pathlib.Path, site_query: str) -> str:
     return st["current_site"]
 
 
-def build_maps_url(site_names: list[str], zone_cfg: dict[str, Any]) -> str:
+def build_maps_url(site_names: list[str], zone_cfg: dict[str, Any], origin_site: str = "") -> str:
     addrs = []
     sites_cfg = zone_cfg.get("sites", {})
     for name in site_names:
         addr = sites_cfg.get(name, {}).get("address", "")
         if addr and addr not in addrs:
             addrs.append(addr)
+    origin_addr = sites_cfg.get(origin_site, {}).get("address", "") if origin_site else ""
     if not addrs:
-        return ""
+        return "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(origin_addr) if origin_addr else ""
+    if origin_addr:
+        dest = urllib.parse.quote(addrs[-1])
+        orig = urllib.parse.quote(origin_addr)
+        if len(addrs) == 1:
+            return f"https://www.google.com/maps/dir/?api=1&origin={orig}&destination={dest}&travelmode=driving"
+        wps = "|".join(urllib.parse.quote(a) for a in addrs[:-1])
+        return f"https://www.google.com/maps/dir/?api=1&origin={orig}&destination={dest}&waypoints={wps}&travelmode=driving"
     if len(addrs) == 1:
         return "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(addrs[0])
     dest = urllib.parse.quote(addrs[-1])
@@ -715,7 +748,7 @@ def build_morning_brief(
     if start_mins is None:
         start_mins = 7 * 60
 
-    open_sites = [c for c in plan.get("site_cards", []) if c.get("open_count", 0) > 0]
+    open_sites = [c for c in plan.get("site_cards", []) if c.get("open_count", 0) > 0 or c.get("is_start_anchor") or c.get("is_current_site")]
     morning_meetings = []
     for mtg in plan.get("meetings", []):
         mm = _parse_meeting_minutes(str(mtg.get("time") or ""))
@@ -723,11 +756,19 @@ def build_morning_brief(
             morning_meetings.append((mm, mtg))
     morning_meetings.sort(key=lambda x: x[0])
 
+    pd_info = plan.get("phase_d") or {}
+    start_anchor = pd_info.get("start_anchor")
+
     first_stop = planning_space
     decision_reason = "Quiet morning (no P0/P1 site drop-in needed) — start at planning space for remote wins & triage."
     target_mins = start_mins
 
-    if morning_meetings and morning_meetings[0][0] <= start_mins + 45:
+    if start_anchor and start_anchor.get("site"):
+        first_stop = str(start_anchor["site"])
+        if start_anchor.get("time_mins") is not None and int(start_anchor["time_mins"]) <= start_mins + 90:
+            target_mins = max(6 * 60 + 15, int(start_anchor["time_mins"]) - 10)
+        decision_reason = str(start_anchor.get("reason") or f"Start-of-day anchor at {first_stop}.")
+    elif morning_meetings and morning_meetings[0][0] <= start_mins + 45:
         m_mins, m_obj = morning_meetings[0]
         m_site = match_site(str(m_obj.get("title") or ""), zone_cfg)
         first_stop = m_site or planning_space
@@ -784,6 +825,7 @@ def build_morning_brief(
                 "p1_count": c["p1_count"],
                 "deprioritized_count": c.get("deprioritized_count", 0),
                 "gear_list": c.get("gear_list", [])[:4],
+                "eta_arrive_label": c.get("eta_arrive_label", ""),
             }
             for c in open_sites[:6]
         ],
@@ -831,6 +873,8 @@ def format_morning_brief_text(brief: dict[str, Any]) -> str:
 
 
 def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None) -> dict[str, Any]:
+    from modules.work_dispatch import phase_d as _pd
+
     st = load_state(profile_dir)
     zone_cfg = load_zone_config(profile_dir)
     local_ov = load_local_override(profile_dir)
@@ -842,7 +886,6 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
     def _clean(v: str) -> str:
         return safe_scrub(v, profile_dir) if safe else v
 
-    # Re-score tickets dynamically so Summer Project Mode & deprioritization rules reflect immediately
     tickets = []
     ticket_id_set: set[str] = set()
     ticket_subj_map: dict[str, str] = {}
@@ -868,11 +911,13 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             "outlook_reply_ping": False,
         })
 
-    # Phase A1 & A3: Deduplicate Outlook Freshservice emails & filter Teams channels/DMs/Summer Mode
+    # Phase A1, A3 & D (IDEA-030): Deduplicate Outlook Freshservice/noise emails & collapse duplicate Teams items
     dedupe_on = bool(zone_cfg.get("outlook_dedupe_enabled", True))
     outlook_deduped = 0
+    outlook_noise_filtered = 0
     teams_filtered = 0
     replied_ticket_ids: set[str] = set()
+    seen_comms_sig: set[tuple[str, str]] = set()
     comms = []
 
     for c in st.get("comms_tasks", []):
@@ -881,6 +926,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         title_raw = str(c.get("title") or "")
         snip_raw = str(c.get("snippet") or "")
         url_raw = str(c.get("url") or "")
+        site_raw = str(c.get("site") or "")
 
         if src_kind == "outlook" and dedupe_on:
             tref = str(c.get("ticket_ref") or "").lstrip("#").lstrip("0") or extract_ticket_ref(f"{title_raw} {snip_raw} {url_raw}")
@@ -899,8 +945,15 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
                 if REQUESTER_REPLY_RE.search(f"{title_raw} {snip_raw}"):
                     replied_ticket_ids.add(matched_tid)
                 continue
+            noisy, why_noise = _pd.is_outlook_noise(title_raw, snip_raw, site_raw, is_fs_mail, tref)
+            if noisy:
+                if why_noise == "freshservice_ticket_mail":
+                    outlook_deduped += 1
+                else:
+                    outlook_noise_filtered += 1
+                continue
 
-        if src_kind == "teams":
+        if src_kind == "teams" or src_kind.startswith("teams:"):
             ch_title = str(c.get("channel_name") or title_raw)
             is_pinned = bool(c.get("is_pinned", False))
             is_dm = bool(c.get("is_dm", False))
@@ -908,6 +961,13 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             if not ok_team:
                 teams_filtered += 1
                 continue
+
+        sig_key = (src_kind.split(":")[0], _norm_subject_key(title_raw)[:48])
+        if sig_key[1] and sig_key in seen_comms_sig:
+            teams_filtered += 1
+            continue
+        if sig_key[1]:
+            seen_comms_sig.add(sig_key)
 
         comms.append({
             **c,
@@ -926,7 +986,6 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
                 t["impact_tier"] = "P1"
                 t["impact_score"] = max(int(t.get("impact_score") or 0), 82)
 
-    # Group open (unchecked) & checked tickets by site
     site_map: dict[str, list[dict[str, Any]]] = {}
     for t in tickets:
         site_map.setdefault(t.get("site") or "Unmapped / District", []).append(t)
@@ -962,20 +1021,20 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         })
 
     cur = st.get("current_site", "")
-    site_cards.sort(
-        key=lambda c: (
-            0 if c["open_count"] > 0 else 1,
-            0 if (cur and c["site"].lower() == cur.lower() and c["open_count"] > 0) else 1,
-            -c["p0_count"],
-            -c["max_impact_score"],
-            0 if c["is_priority_site"] else 1,
-            c["cluster_order"],
-            c["site"],
-        )
+    pd_res = _pd.build_phase_d_enrichment(
+        profile_dir=profile_dir,
+        state=st,
+        zone_cfg=zone_cfg,
+        local_ov=local_ov,
+        base_site_cards=site_cards,
+        tickets=tickets,
+        comms=comms,
+        safe_screen=safe,
+        clean_fn=_clean,
     )
-
-    route_sites = [c["site"] for c in site_cards if c["open_count"] > 0 and c["address"]]
-    maps_url = build_maps_url(route_sites, zone_cfg)
+    site_cards = pd_res["site_cards"]
+    route_sites = pd_res["route_order"]
+    maps_url = pd_res["google_maps_url"]
 
     tabs_health = []
     for tcfg in zone_cfg.get("watched_tabs", []):
@@ -998,6 +1057,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         "summer_project_mode": summer_mode,
         "phase_a_stats": {
             "outlook_deduped": outlook_deduped,
+            "outlook_noise_filtered": outlook_noise_filtered,
             "teams_filtered": teams_filtered,
             "chromebook_deprioritized": cb_deprio_cnt,
             "local_override_present": local_override_path(profile_dir).exists(),
@@ -1011,6 +1071,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         "zone_unassigned": [t for t in tickets if not t.get("assigned_to_me")],
         "ready_to_close": [t for t in tickets if t.get("ready_to_close") and not t["checked"]],
         "comms_tasks": comms,
+        "phase_d": pd_res["phase_d"],
         "kb_radar": {
             "mirror_stats": km.mirror_stats(profile_dir),
             "renewals_due": km.list_renewals(profile_dir, days_ahead=45),

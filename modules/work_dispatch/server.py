@@ -16,6 +16,8 @@ from modules.work_kb import studio as kbs
 from modules.work_kb import studio_ui as kbu
 from modules.work_dispatch import phase_c as pc
 from modules.work_dispatch import phase_c_ui as pcu
+from modules.work_dispatch import phase_d as pd
+from modules.work_dispatch import phase_d_ui as pdu
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -472,7 +474,7 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
             qs = urllib.parse.parse_qs(parsed.query)
 
             if route == "/":
-                raw = kbu.inject_unified_nav(DASHBOARD_HTML, active="dispatch").encode("utf-8")
+                raw = kbu.inject_unified_nav(pdu.inject_phase_d_dashboard(DASHBOARD_HTML), active="dispatch").encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
@@ -674,6 +676,14 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, [] if is_owntracks else res)
             elif post_route == "/api/location/simulate":
                 self._send_json(200, pc.handle_geofence_event(profile_dir, body))
+            elif post_route == "/api/route/override":
+                self._send_json(200, pd.apply_route_override(profile_dir, body))
+            elif post_route == "/api/route/site-done":
+                self._send_json(200, pd.apply_route_override(profile_dir, {**body, "action": "site_done"}))
+            elif post_route == "/api/route/add-site":
+                self._send_json(200, pd.apply_route_override(profile_dir, {**body, "action": "add_site"}))
+            elif post_route == "/api/route/reset":
+                self._send_json(200, pd.apply_route_override(profile_dir, {"action": "reset"}))
             elif post_route == "/api/clear":
                 eng.clear_daily_session(profile_dir)
                 self._send_json(200, {"ok": True})

@@ -12,6 +12,7 @@ import tempfile
 from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
 from modules.work_dispatch import phase_c as pc
+from modules.work_dispatch import phase_d as pd
 from modules.work_dispatch import server as srv
 from modules.work_kb import studio as kbs
 from modules.work_kb import studio_ui as kbu
@@ -280,7 +281,100 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
         assert m2["me"]["impact_score"] > cb_agent["impact_score"], "High-impact rescues should outscore batch CB repairs!"
         assert len(m2["category_breakdown"]) >= 2 and len(m2["weekly_trends"]) >= 1, "Category/weekly breakdowns missing!"
 
-    print("[SELFTEST PASS] Phase A+B+C.2 OK: KB Firewall, Zone Filter, P0 Scoring, CB Deprioritization, Outlook Dedupe, Teams+Summer Mode, Morning Brief & Checkboxes.")
+        # 7. Phase D: Chat/Calendar Anchors, ETA Timeline, Geofence Dynamic Rerouting, Overrides, Radar & IDEA-030 Dedupe
+        with tempfile.TemporaryDirectory() as td_d:
+            prof_d = pathlib.Path(td_d)
+            (prof_d / "privacy_policy.json").write_text((tmp_prof / "privacy_policy.json").read_text(encoding="utf-8"), encoding="utf-8")
+            (prof_d / "work_dispatch").mkdir(parents=True, exist_ok=True)
+            (prof_d / "work_dispatch" / "zone_config.json").write_text(
+                json.dumps({
+                    "zone_name": "Zone A",
+                    "freshservice_group_matches": ["zone a"],
+                    "assigned_tech_names": ["Alex Tech"],
+                    "priority_sites": ["North High School"],
+                    "stale_waiting_days": 3,
+                    "chromebook_stale_days": 5,
+                    "chromebook_deprioritize_enabled": True,
+                    "outlook_dedupe_enabled": True,
+                    "teams_filter": {"enabled": True, "allow_dms": True, "allow_pinned": True, "allowed_channels": ["support", "zone a"], "muted_channels": ["watercooler"]},
+                    "morning_brief": {"workday_start_time": "07:00", "default_commute_minutes": 15, "planning_space_label": "Tech Office"},
+                    "sites": {
+                        "North High School": {"aliases": ["north high"], "address": "100 Example Ave, Example City, OR", "cluster_order": 1, "in_primary_zone": True, "lat": 44.9000, "lon": -123.0300},
+                        "Oak Middle School": {"aliases": ["oak middle"], "address": "200 Oak Rd, Example City, OR", "cluster_order": 2, "in_primary_zone": True, "lat": 44.9150, "lon": -123.0250},
+                        "Pine Elementary": {"aliases": ["pine elementary", "pine elem"], "address": "300 Pine St, Example City, OR", "cluster_order": 3, "in_primary_zone": True, "lat": 44.9300, "lon": -123.0200},
+                        "Cedar Elementary": {"aliases": ["cedar elementary", "cedar elem"], "address": "400 Cedar Ln, Example City, OR", "cluster_order": 4, "in_primary_zone": True, "lat": 44.9180, "lon": -123.0210},
+                        "Meadow Park School": {"aliases": ["meadow park"], "address": "500 Meadow Way, Example City, OR", "cluster_order": 5, "in_primary_zone": False, "lat": 44.9500, "lon": -123.0500},
+                    },
+                    "gear_rules": [],
+                    "watched_tabs": [],
+                }, indent=2),
+                encoding="utf-8",
+            )
+            eng.ingest_payload(prof_d, {
+                "tab_id": "freshservice_tickets",
+                "tickets": [
+                    {"id": "4001", "group": "Zone A", "assignee": "Alex Tech", "site": "North High School", "subject": "Classroom projector down in Room 101", "snippet": "Cannot teach", "status": "Open"},
+                    {"id": "4002", "group": "Zone A", "assignee": "Alex Tech", "site": "Oak Middle School", "subject": "Staff printer offline", "snippet": "Office printer offline", "status": "Open"},
+                    {"id": "4003", "group": "Zone A", "assignee": "Unassigned", "site": "Cedar Elementary", "subject": "Waiting on user - audio cable", "snippet": "No reply 3 days", "status": "Pending - Waiting on User", "days_waiting": 3},
+                ],
+            })
+            # Teams thread calls out starting at Oak Middle + 7:45 AM meetup at Pine Elementary
+            eng.ingest_payload(prof_d, {
+                "tab_id": "teams_web",
+                "teams_thread": {
+                    "chat_title": "Zone A Support",
+                    "is_dm": False,
+                    "is_pinned": True,
+                    "url": "https://teams.example.org/chat/1",
+                    "messages": [
+                        {"author": "Teammate", "time": "6:30 AM", "text": "Morning crew - we are starting at Oak Middle School first today, then heading north."},
+                        {"author": "Coordinator", "time": "6:35 AM", "text": "Reminder: prep check-in meetup at Pine Elementary at 7:45 AM."},
+                    ],
+                },
+            })
+            # Outlook clutter (closed ticket alert + newsletter) vs real coordinator ask
+            eng.ingest_payload(prof_d, {
+                "tab_id": "outlook_web",
+                "comms_tasks": [
+                    {"id": "m-closed", "source": "outlook", "title": "Ticket #8888 has been closed", "snippet": "Freshservice notification"},
+                    {"id": "m-news", "source": "outlook", "title": "Weekly Bulletin & Viva Insights", "snippet": "All staff newsletter"},
+                    {"id": "m-real", "source": "outlook", "title": "Can you check North High gym mic?", "snippet": "Need help before assembly"},
+                ],
+            })
+
+            plan_d = eng.build_daily_plan(prof_d, safe_screen=True)
+            pd_data = plan_d["phase_d"]
+            assert plan_d["site_cards"][0]["site"] == "Oak Middle School", f"Teams start anchor should promote Oak Middle to Stop #1, got {plan_d['site_cards'][0]['site']}"
+            assert plan_d["morning_brief"]["first_stop"] == "Oak Middle School", "Morning brief must honor Teams start anchor!"
+            assert len(pd_data["timeline"]) >= 3, f"Timeline missing stops: {pd_data['timeline']}"
+            assert any(t["site"] == "Pine Elementary" and t["meetup_label"] == "7:45 AM" for t in pd_data["timeline"]), "Timed meetup missing from timeline!"
+            # IDEA-030 check: closed ticket & newsletter filtered out; real ask kept
+            d_cids = {c["id"] for c in plan_d["comms_tasks"]}
+            assert "m-closed" not in d_cids and "m-news" not in d_cids and "m-real" in d_cids, f"IDEA-030 comms filter failed: {d_cids}"
+            # Radar should catch Cedar Elementary (corridor near Oak Middle + unassigned primary-zone)
+            radar_sites = {r["site"] for r in pd_data["radar"]}
+            assert "Cedar Elementary" in radar_sites, f"Expected Cedar Elementary on Missed/Corridor Radar, got {radar_sites}"
+
+            # Geofence dynamic rerouting on an unplanned campus (Meadow Park School)
+            gev_u = pc.handle_geofence_event(prof_d, {"_type": "transition", "event": "enter", "desc": "Meadow Park School"})
+            assert gev_u["action"] == "pinned_current_site" and gev_u["current_site"] == "Meadow Park School"
+            plan_geo = eng.build_daily_plan(prof_d, safe_screen=True)
+            assert plan_geo["site_cards"][0]["site"] == "Meadow Park School", "Unplanned geofence arrival must promote into Stop #1 cockpit!"
+            assert plan_geo["site_cards"][0]["arrived_at"], "Geofence arrival timestamp missing!"
+            assert "origin=" in plan_geo["google_maps_url"], "Google Maps URL should route from current geofence origin!"
+
+            # Mark Meadow Park Done & Advance + manual override test
+            pd.apply_route_override(prof_d, {"action": "site_done", "site": "Meadow Park School"})
+            plan_after = eng.build_daily_plan(prof_d, safe_screen=True)
+            assert any(c["site"] == "Meadow Park School" for c in plan_after["phase_d"]["completed_sites"]), "Completed site missing from Completed strip!"
+            assert plan_after["site_cards"][0]["site"] == "Oak Middle School", "Route should advance cleanly after marking site done!"
+
+            pd.apply_route_override(prof_d, {"action": "pin_time", "site": "North High School", "time": "10:15 AM"})
+            plan_pin = eng.build_daily_plan(prof_d, safe_screen=True)
+            nh_card = next(c for c in plan_pin["site_cards"] if c["site"] == "North High School")
+            assert nh_card["pinned_time"] == "10:15 AM", "Pin time override failed!"
+
+    print("[SELFTEST PASS] Phase A+B+C.2+D OK: Anchors, ETA Timeline, Geofence Rerouting, Radar, IDEA-030 Dedupe & All Prior Checks.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:
