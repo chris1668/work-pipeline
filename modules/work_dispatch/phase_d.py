@@ -1937,7 +1937,49 @@ def build_phase_d_enrichment(
     )
 
     final_site_cards = today_cards + overflow_cards + completed_cards + skipped_cards
-    active_cockpit_site = today_cards[0]["site"] if today_cards else (completed_cards[0]["site"] if completed_cards else "")
+    active_cockpit_site = (
+        cur_site
+        if (cur_site and cur_site in card_by_site)
+        else (today_cards[0]["site"] if today_cards else (completed_cards[0]["site"] if completed_cards else ""))
+    )
+
+    # Phase E (Approved Option A): Adaptive Temporal Copilot, Move-vs-Stay Planner & Commitments Ledger
+    from modules.work_dispatch import commitments as _cmt
+
+    commitments_view = _cmt.build_commitments_view(
+        profile_dir=profile_dir,
+        tickets=tickets,
+        pending_room_notes=pending_notes_list,
+        staged_deliveries=staged_deliveries,
+        focus_site=active_cockpit_site,
+        clean_fn=clean_fn,
+    )
+    promises_by_site = commitments_view.get("promises_by_site") or {}
+    cov_by_site_list: dict[str, list[dict[str, Any]]] = {}
+    for tc in teammate_cov:
+        cov_by_site_list.setdefault(str(tc.get("site") or "").lower(), []).append(tc)
+    for scard in final_site_cards:
+        sl = scard["site"].lower()
+        scard["site_promises"] = promises_by_site.get(sl, [])
+        scard["teammate_presence"] = cov_by_site_list.get(sl, [])
+
+    active_card_obj = card_by_site.get(active_cockpit_site) if active_cockpit_site else None
+    move_vs_stay = _cmt.compute_move_vs_stay(
+        active_card=active_card_obj,
+        today_cards=today_cards,
+        now_mins=now_mins,
+        routing_cfg=routing_cfg,
+    )
+    temporal_copilot = _cmt.resolve_temporal_phase(
+        now_mins=now_mins,
+        workday_start_mins=workday_start_mins,
+        workday_end_mins=workday_end_mins,
+        on_site_geofence=bool(cur_site),
+        current_site=cur_site,
+        today_stop_count=len(today_cards),
+        pending_notes_count=len(pending_notes_list),
+        easy_close_count=len(commitments_view.get("easy_close") or []),
+    )
 
     return {
         "site_cards": final_site_cards,
@@ -1948,6 +1990,17 @@ def build_phase_d_enrichment(
             "next_site": next_card["site"] if next_card else "",
             "on_site_geofence": bool(cur_site),
             "current_site": cur_site,
+            "temporal_copilot": temporal_copilot,
+            "move_vs_stay": move_vs_stay,
+            "commitments": {
+                "open_promises": commitments_view["open_promises"],
+                "open_count": commitments_view["open_count"],
+                "focus_site": commitments_view["focus_site"],
+                "focus_site_promises": commitments_view["focus_site_promises"],
+                "recent_done": commitments_view["recent_done"],
+                "easy_close": commitments_view["easy_close"],
+                "waiting_nudges": commitments_view["waiting_nudges"],
+            },
             "start_anchor": start_anchor,
             "teammate_site_coverage": teammate_cov,
             "corridor_morning_check": corridor_check,

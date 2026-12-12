@@ -1,5 +1,5 @@
 # Work Pipeline — Carbon Re-Envisioning: Temporal Field Copilot & Commitments Ledger
-**Status:** Architecture & UX Decision Gate (`Phase E Proposal`) | **Scope:** Public Generic Engine (`modules/work_dispatch/`)
+**Status:** `APPROVED & SHIPPED (Phase E — Option A Active)` | **Scope:** Public Generic Engine (`modules/work_dispatch/`)
 
 ## 1. Carbon Audit of Phases A–D.2 (What Works vs. Structural Friction)
 Work Pipeline Phases A through D.2 established a strong operational foundation:

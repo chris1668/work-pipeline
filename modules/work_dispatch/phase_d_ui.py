@@ -92,6 +92,18 @@ PHASE_D_CSS = r"""
 
 PHASE_D_PANE_HTML = r"""
   <section id="pane-route" class="pane active">
+    <!-- Phase E (Approved Option A): Adaptive Temporal Field Copilot Strip -->
+    <div id="pd-temporal-hero" class="pd-brief-compact" style="border-left:3px solid var(--ok);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+      <div>
+        <span id="pd-temporal-badge" class="badge ok">🚀 TEMPORAL COPILOT</span>
+        <span id="pd-temporal-summary" class="muted" style="margin-left:8px">Adaptive field assistant ready.</span>
+      </div>
+      <div class="row" style="gap:6px">
+        <span id="pd-commitments-pill" class="pill" style="cursor:pointer" onclick="pdSwitchMode('desk', true)">🤝 0 open promises</span>
+        <button class="pd-mini-btn" onclick="window.__pdModeUserPicked=false; if(window.STATE) renderPhaseD(window.STATE);" title="Re-sync view mode automatically to current time &amp; geofence">Auto-Focus</button>
+      </div>
+    </div>
+
     <!-- 1. Zero-Scroll Field Mode Switcher + Breaks/Lunch Strip -->
     <div class="pd-mode-bar">
       <div class="pd-mode-tabs">
@@ -240,10 +252,26 @@ PHASE_D_PANE_HTML = r"""
         <div id="pd-desk-notes-list" class="muted">No rooms waiting for ticket notes right now.</div>
       </div>
 
+      <div class="card">
+        <div class="row" style="margin-bottom:8px">
+          <div>
+            <strong>🤝 Commitments &amp; Follow-Ups Ledger</strong>
+            <span class="muted" style="margin-left:8px">Survives 7:00 PM daily wipe (<code>commitments_ledger.json</code>)</span>
+          </div>
+          <span id="pd-desk-commitments-meta" class="muted"></span>
+        </div>
+        <div class="pd-room-done-bar" style="margin-bottom:8px">
+          <input type="text" id="pd-desk-promise-text" placeholder="Capture verbal/chat promise or follow-up (e.g. Bring spare USB-C dock next visit)...">
+          <input type="text" id="pd-desk-promise-site" list="pd-all-sites-list" style="max-width:190px" placeholder="Site (optional)">
+          <button class="pd-mini-btn ok" onclick="pdAddPromise('desk')">+ Add Promise</button>
+        </div>
+        <div id="pd-desk-promises-list" class="muted">No open verbal/chat promises recorded.</div>
+      </div>
+
       <div class="pd-grid-2">
         <div class="card">
           <div class="row" style="margin-bottom:6px">
-            <strong>Ready to Close &amp; Aging Follow-Ups (2+ Days)</strong>
+            <strong>⚡ Easy-Close &amp; Waiting-on-User Cadence</strong>
             <span id="pd-aging-count" class="muted"></span>
           </div>
           <div id="pd-aging-list" class="muted">No aging or ready-to-close tickets flagged.</div>
@@ -490,6 +518,36 @@ async function pdSaveNote(site) {
   await pdRouteAction('save_note', site, { note: inp.value.trim() });
 }
 
+async function pdAddPromise(origin, explicitSite) {
+  const txtEl = document.getElementById(origin === 'onsite' ? 'pd-onsite-promise-input' : 'pd-desk-promise-text');
+  const rmEl = document.getElementById('pd-onsite-promise-room');
+  const trigEl = document.getElementById('pd-onsite-promise-trig');
+  const siteEl = document.getElementById('pd-desk-promise-site');
+  const summary = (txtEl && txtEl.value || '').trim();
+  if (!summary) { alert('Enter a short hallway or follow-up promise first.'); return; }
+  const site = explicitSite || (siteEl && siteEl.value.trim()) || '';
+  const room = (origin === 'onsite' && rmEl) ? rmEl.value.trim() : '';
+  const trigger = (origin === 'onsite' && trigEl) ? trigEl.value : 'desk_followup';
+  const res = await pdPostJson('/api/commitments', {
+    action: 'add',
+    summary: summary,
+    site: site,
+    room: room,
+    trigger: trigger,
+    source: origin
+  });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  if (txtEl) txtEl.value = '';
+  if (rmEl) rmEl.value = '';
+  await loadState();
+}
+
+async function pdCommitmentAction(action, id) {
+  const res = await pdPostJson('/api/commitments', { action: action, id: id });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  await loadState();
+}
+
 async function pdJumpPicker(mode) {
   const inp = document.getElementById('pd-site-input');
   const site = (inp && inp.value || '').trim();
@@ -556,9 +614,22 @@ function renderPhaseD(data) {
   const bySite = {};
   cards.forEach(c => { bySite[c.site] = c; });
 
-  // Auto-select On-Site mode once if geofence says we are actively on campus and user hasn't clicked a tab yet
-  if (!window.__pdModeUserPicked && pd.on_site_geofence && pd.current_site) {
-    pdSwitchMode('onsite', false);
+  // Adaptive Temporal Copilot Auto-Focus & Hero Strip (Approved Option A)
+  const tc = pd.temporal_copilot || {};
+  const cmt = pd.commitments || {};
+  const mvs = pd.move_vs_stay || {};
+  const tBadge = document.getElementById('pd-temporal-badge');
+  const tSum = document.getElementById('pd-temporal-summary');
+  const cPill = document.getElementById('pd-commitments-pill');
+  if (tBadge && tc.label) tBadge.textContent = tc.label;
+  if (tSum && tc.summary) tSum.textContent = tc.summary;
+  if (cPill) {
+    const pCnt = cmt.open_count || 0;
+    const ecCnt = (cmt.easy_close || []).length;
+    cPill.textContent = `🤝 ${pCnt} promise(s) • ⚡ ${ecCnt} easy-close`;
+  }
+  if (!window.__pdModeUserPicked && tc.recommended_mode) {
+    pdSwitchMode(tc.recommended_mode, false);
   }
 
   // Mode tab badges & Breaks/Lunch status
@@ -956,6 +1027,38 @@ function renderPhaseD(data) {
           <input type="text" id="pd-checkin-note-input" value="${pdAttr(activeCard.check_in_note || '')}" placeholder="Front-office / building note for today...">
           <button class="pd-mini-btn" data-site="${pdAttr(activeCard.site)}" onclick="pdSaveNote(this.dataset.site)">Save Note</button>
         </div>
+        ${mvs && mvs.decision && mvs.decision !== 'idle' ? `
+          <div class="pd-alert-banner ${mvs.decision === 'roll_now' && mvs.badge.indexOf('🔴') >= 0 ? '' : (mvs.decision === 'finish_one_then_roll' ? 'tight' : 'info')}" style="margin-top:8px;margin-bottom:6px">
+            <div class="row">
+              <div><span class="badge ${mvs.decision === 'stay_and_clear' ? 'ok' : (mvs.decision === 'finish_one_then_roll' ? 'warn' : 'P0')}">${esc(mvs.badge)}</span> <span style="margin-left:6px;font-size:0.85rem">${esc(mvs.headline)}</span></div>
+              ${mvs.next_site ? `<button class="pd-mini-btn" data-site="${pdAttr(mvs.next_site)}" onclick="pdSelectSite(this.dataset.site, false)">Peek ${esc(mvs.next_site)} →</button>` : ''}
+            </div>
+          </div>` : ''}
+        ${(activeCard.teammate_presence || []).length ? `
+          <div class="pill-list" style="margin-top:4px">
+            ${activeCard.teammate_presence.map(tp => `<span class="pill" style="border-color:var(--ok)">👥 Teammate Here/Inbound: <strong>${esc(tp.teammate)}</strong>${tp.time_label ? ' (' + esc(tp.time_label) + ')' : ''}</span>`).join('')}
+          </div>` : ''}
+        <div class="pd-quick-close" style="margin-top:8px">
+          <div class="row" style="margin-bottom:4px">
+            <strong>🤝 Building Promises &amp; Quick Hallway Capture (${(activeCard.site_promises || []).length})</strong>
+            <span class="muted" style="font-size:0.76rem">Persists across nightly wipe</span>
+          </div>
+          ${(activeCard.site_promises || []).map(p => `
+            <div class="row" style="padding:3px 0;font-size:0.84rem">
+              <div><span class="badge P2">${esc(p.trigger)}</span> ${p.room ? `<span class="pd-room-badge">Rm ${esc(p.room)}</span> ` : ''}${esc(p.summary_display)}</div>
+              <button class="pd-mini-btn ok" data-cid="${pdAttr(p.id)}" onclick="pdCommitmentAction('done', this.dataset.cid)">✓ Done</button>
+            </div>`).join('')}
+          <div class="pd-room-done-bar" style="margin-top:5px">
+            <input type="text" id="pd-onsite-promise-input" placeholder="+ Hallway promise (e.g. Drop spare HDMI adapter in library next visit)...">
+            <input type="text" id="pd-onsite-promise-room" style="max-width:85px" placeholder="Rm #">
+            <select id="pd-onsite-promise-trig" style="background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:0.78rem">
+              <option value="next_visit">Next Visit</option>
+              <option value="today">Today</option>
+              <option value="desk_followup">Desk Follow-Up</option>
+            </select>
+            <button class="pd-mini-btn ok" data-site="${pdAttr(activeCard.site)}" onclick="pdAddPromise('onsite', this.dataset.site)">+ Promise</button>
+          </div>
+        </div>
         ${meetupsHtml}
         ${commsHtml}
 
@@ -1037,21 +1140,64 @@ function renderPhaseD(data) {
     }
   }
 
+  // Desk Commitments Ledger + Easy-Close & Waiting-on-User Cadence Nudges
+  const dpMeta = document.getElementById('pd-desk-commitments-meta');
+  const dpList = document.getElementById('pd-desk-promises-list');
+  const openPromises = cmt.open_promises || [];
+  if (dpMeta) dpMeta.textContent = `${openPromises.length} active promise(s)`;
+  if (dpList) {
+    dpList.innerHTML = openPromises.length ? openPromises.map(p => `
+      <div class="ticket-row">
+        <div style="flex:1">
+          <span class="badge P2">${esc(p.trigger)}</span>
+          ${p.site ? `<strong>${esc(p.site)}</strong> ` : ''}
+          ${p.room ? `<span class="pd-room-badge">Rm ${esc(p.room)}</span> ` : ''}
+          <span>${esc(p.summary_display)}</span>
+        </div>
+        <div class="row" style="gap:4px">
+          <button class="pd-mini-btn ok" data-cid="${pdAttr(p.id)}" onclick="pdCommitmentAction('done', this.dataset.cid)">✓ Done</button>
+          <button class="pd-mini-btn bad" data-cid="${pdAttr(p.id)}" onclick="pdCommitmentAction('delete', this.dataset.cid)">×</button>
+        </div>
+      </div>`).join('') : '<div class="muted">No open verbal/chat promises recorded yet. Capture them from On-Site Cockpit, here, or via <code>work_cli.py dispatch promise "..."</code>.</div>';
+  }
+
+  const easyList = cmt.easy_close || [];
+  const waitList = cmt.waiting_nudges || [];
   const agList = pd.aging_tickets || [];
   const agCnt = document.getElementById('pd-aging-count');
   const agEl = document.getElementById('pd-aging-list');
-  if (agCnt) agCnt.textContent = `${agList.length} item(s)`;
+  if (agCnt) agCnt.textContent = `${easyList.length} easy-close • ${waitList.length} waiting nudges`;
   if (agEl) {
-    agEl.innerHTML = agList.length ? agList.map(t => `
+    const easyHtml = easyList.map(e => `
+      <div class="ticket-row">
+        <div style="flex:1">
+          <span class="badge ok">⚡ EASY CLOSE</span>
+          ${e.url ? `<a href="${esc(e.url)}" target="_blank"><strong>#${esc(e.ticket_id)}</strong></a>` : `<strong>#${esc(e.ticket_id)}</strong>`}
+          ${esc(e.subject_display)}
+          <div class="muted">${esc(e.site)}${e.room_display ? ' • Rm ' + esc(e.room_display) : ''} • ${esc(e.reason)}</div>
+        </div>
+        <button class="pd-mini-btn ok" onclick="jumpDraft('${pdAttr(e.ticket_id)}')">Close Draft</button>
+      </div>`).join('');
+    const waitHtml = waitList.map(w => `
+      <div class="ticket-row">
+        <div style="flex:1">
+          <span class="badge ${w.nudge_stage === 'day5_final_close' ? 'warn' : 'P2'}">${esc(w.nudge_label)}</span>
+          ${w.url ? `<a href="${esc(w.url)}" target="_blank"><strong>#${esc(w.ticket_id)}</strong></a>` : `<strong>#${esc(w.ticket_id)}</strong>`}
+          ${esc(w.subject_display)}
+          <div class="muted">${esc(w.site)}${w.room_display ? ' • Rm ' + esc(w.room_display) : ''}</div>
+        </div>
+        <button class="pd-mini-btn" onclick="jumpDraft('${pdAttr(w.ticket_id)}')">Nudge</button>
+      </div>`).join('');
+    const fallbackHtml = (!easyHtml && !waitHtml && agList.length) ? agList.map(t => `
       <div class="ticket-row">
         <div style="flex:1">
           <span class="badge ${t.ready_to_close ? 'P3' : 'P2'}">${t.ready_to_close ? 'CLOSEABLE' : (t.days_waiting + 'd WAITING')}</span>
-          ${t.url ? `<a href="${esc(t.url)}" target="_blank"><strong>#${esc(t.id)}</strong></a>` : `<strong>#${esc(t.id)}</strong>`}
-          ${esc(t.subject_display)}
-          <div class="muted">${esc(t.site)}${t.room_display ? ' • Rm ' + esc(t.room_display) : ''} • ${esc(t.status)}</div>
+          <strong>#${esc(t.id)}</strong> ${esc(t.subject_display)}
+          <div class="muted">${esc(t.site)} • ${esc(t.status)}</div>
         </div>
         <button class="pd-mini-btn ok" onclick="jumpDraft('${pdAttr(t.id)}')">Draft</button>
-      </div>`).join('') : '<div class="muted">No stale or ready-to-close tickets.</div>';
+      </div>`).join('') : '';
+    agEl.innerHTML = (easyHtml + waitHtml + fallbackHtml) || '<div class="muted">No easy-close or waiting-on-user nudges right now.</div>';
   }
 
   const dcEl = document.getElementById('pd-desk-comms-list');

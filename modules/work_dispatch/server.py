@@ -18,6 +18,7 @@ from modules.work_dispatch import phase_c as pc
 from modules.work_dispatch import phase_c_ui as pcu
 from modules.work_dispatch import phase_d as pd
 from modules.work_dispatch import phase_d_ui as pdu
+from modules.work_dispatch import commitments as cmt
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -566,6 +567,9 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 brief = eng.build_morning_brief(profile_dir)
                 self._send_json(200, {"ok": True, "brief": brief, "text": eng.format_morning_brief_text(brief)})
                 return
+            if self.path == "/api/commitments":
+                self._send_json(200, {"ok": True, "ledger": cmt.load_ledger(profile_dir)})
+                return
             if self.path == "/api/health":
                 self._send_json(200, {"ok": True, "host": host, "port": port})
                 return
@@ -692,6 +696,8 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 self._send_json(200, pd.save_voice_profile(profile_dir, str(body.get("voice_style", "")), str(body.get("closing_signature", ""))))
             elif post_route == "/api/route/tomorrow":
                 self._send_json(200, pd.manage_tomorrow_plan(profile_dir, body))
+            elif post_route == "/api/commitments":
+                self._send_json(200, cmt.manage_commitment(profile_dir, body))
             elif post_route == "/api/route/reset":
                 self._send_json(200, pd.apply_route_override(profile_dir, {"action": "reset"}))
             elif post_route == "/api/clear":

@@ -13,6 +13,7 @@ from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
 from modules.work_dispatch import phase_c as pc
 from modules.work_dispatch import phase_d as pd
+from modules.work_dispatch import commitments as cmt
 from modules.work_dispatch import server as srv
 from modules.work_kb import studio as kbs
 from modules.work_kb import studio_ui as kbu
@@ -501,7 +502,32 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
             plan_dis = eng.build_daily_plan(prof_c, safe_screen=False)
             assert plan_dis["phase_d"]["start_anchor"] is None, "Dismissed group directive should clear start_anchor!"
 
-    print("[SELFTEST PASS] Phase A+B+C.2+D.2+Corridor+SDS OK: 5-Intent Teams Start, 3-Tier Corridor, Closed Pruning & 3-Signal SDS Delivery Planner.")
+            # 10. Phase E (Approved Option A): Adaptive Temporal Field Copilot, Move-vs-Stay Planner & Persistent commitments_ledger.json
+            cmt_add = cmt.manage_commitment(prof_c, {
+                "action": "add",
+                "site": "Gateway One School",
+                "room": "114",
+                "summary": "Bring spare USB-C dock for science lab teacher",
+                "trigger": "next_visit",
+                "source": "onsite",
+            })
+            assert cmt_add["ok"] and cmt_add["item"]["site"] == "Gateway One School", cmt_add
+            # Simulate geofence arrival at Gateway One School -> verify On-Site temporal phase, site promise recall & Move-vs-Stay stay_and_clear!
+            eng.set_current_site(prof_c, "Gateway One School")
+            plan_pe = eng.build_daily_plan(prof_c, safe_screen=False)
+            pde = plan_pe["phase_d"]
+            assert pde["temporal_copilot"]["phase"] == "onsite_execution" and pde["temporal_copilot"]["recommended_mode"] == "onsite", pde["temporal_copilot"]
+            assert len(pde["commitments"]["focus_site_promises"]) == 1, f"Expected site promise recall on Gateway One School: {pde['commitments']}"
+            assert pde["move_vs_stay"]["decision"] == "stay_and_clear", f"Expected stay_and_clear for 1 local P2 room with no external P0: {pde['move_vs_stay']}"
+
+            # Simulate 7:00 PM nightly wipe -> commitments_ledger.json MUST survive overnight!
+            eng.clear_daily_session(prof_c)
+            plan_post_wipe = eng.build_daily_plan(prof_c, safe_screen=False)
+            assert plan_post_wipe["phase_d"]["commitments"]["open_count"] == 1, "commitments_ledger.json must survive nightly daily_state wipe!"
+            cmt.manage_commitment(prof_c, {"action": "done", "id": cmt_add["item"]["id"]})
+            assert cmt.load_ledger(prof_c)["items"][0]["status"] == "done"
+
+    print("[SELFTEST PASS] Phase A-E Carbon Field Copilot OK: 5-Intent Start, 3-Tier Corridor, SDS Planner, Adaptive Temporal UI, Move-vs-Stay & Commitments Ledger.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:
@@ -575,6 +601,20 @@ def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib
         sname = " ".join(getattr(args, "site", []) or []).strip()
         res = pd.manage_tomorrow_plan(prof_dir, {"action": act, "site": sname})
         print(f"[TOMORROW] {res.get('tomorrow_plan', {}).get('pinned_sites', [])}" if res.get("ok") else f"[ERR] {res.get('error')}")
+    elif cmd == "promise":
+        summary_txt = " ".join(getattr(args, "summary", []) or []).strip()
+        res = cmt.manage_commitment(
+            prof_dir,
+            {
+                "action": "add",
+                "summary": summary_txt,
+                "site": getattr(args, "site", ""),
+                "room": getattr(args, "room", ""),
+                "trigger": getattr(args, "trigger", "next_visit"),
+                "source": "cli",
+            },
+        )
+        print(f"[PROMISE SAVED] {res['item']['id']} ({res['item']['site'] or 'general'}): {res['item']['summary']}" if res.get("ok") else f"[ERR] {res.get('error')}")
     elif cmd == "token":
         tok = srv.get_or_create_token(prof_dir)
         print(f"[OK] Local extension token ready (length={len(tok)}) at {eng.dispatch_dir(prof_dir) / '.dispatch_token'}")
@@ -624,6 +664,11 @@ def register_subparser(parser: argparse.ArgumentParser) -> None:
     p_tom = sub.add_parser("tomorrow", help="Pin a site for tomorrow (add|start|remove|clear)")
     p_tom.add_argument("action", choices=["add", "start", "remove", "clear"])
     p_tom.add_argument("site", nargs="*")
+    p_prm = sub.add_parser("promise", help="Capture a persistent hallway/chat commitment into commitments_ledger.json")
+    p_prm.add_argument("summary", nargs="+")
+    p_prm.add_argument("--site", default="")
+    p_prm.add_argument("--room", default="")
+    p_prm.add_argument("--trigger", choices=["next_visit", "today", "desk_followup"], default="next_visit")
     p_srv = sub.add_parser("serve", help="Start 127.0.0.1:8788 Work Dispatch Dashboard & extension receiver")
     p_srv.add_argument("--host", default=srv.DEFAULT_HOST)
     p_srv.add_argument("--port", type=int, default=srv.DEFAULT_PORT)
