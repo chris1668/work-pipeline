@@ -134,6 +134,7 @@ PHASE_D_PANE_HTML = r"""
     </div>
 
     <div id="pd-schedule-alerts"></div>
+    <div id="pd-directive-banner"></div>
 
     <!-- MODE 1: VEHICLE / NEXT STOP -->
     <div id="pd-view-vehicle" class="pd-view active">
@@ -166,6 +167,21 @@ PHASE_D_PANE_HTML = r"""
           </div>
         </div>
         <div>
+          <div class="card" id="pd-corridor-check-card" style="display:none">
+            <div class="row" style="margin-bottom:4px">
+              <strong>🧭 Corridor Morning Check &amp; Coverage</strong>
+              <span id="pd-corridor-lead" class="badge P2" style="display:none"></span>
+            </div>
+            <div id="pd-corridor-summary" class="muted" style="font-size:0.83rem"></div>
+            <div id="pd-teammate-cov" class="pill-list" style="margin-top:6px"></div>
+          </div>
+          <div class="card" id="pd-deliveries-card" style="display:none">
+            <div class="row" style="margin-bottom:6px">
+              <strong>📦 Staged Hub / SDS Deliveries</strong>
+              <span id="pd-deliveries-count" class="muted"></span>
+            </div>
+            <div id="pd-deliveries-list"></div>
+          </div>
           <div class="card">
             <div class="row" style="margin-bottom:6px">
               <strong>Corridor &amp; Emerging Radar</strong>
@@ -606,6 +622,28 @@ function renderPhaseD(data) {
       </div>`).join('');
   }
 
+  // Group / Relayed Directive Start Provenance Confirm/Override Banner
+  const dirBox = document.getElementById('pd-directive-banner');
+  if (dirBox) {
+    const sa = pd.start_anchor;
+    if (sa && sa.intent === 'group_or_relayed_directive' && sa.needs_confirmation) {
+      dirBox.innerHTML = `
+        <div class="pd-alert-banner info" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <div>
+            <span class="badge P2">${esc(sa.provenance_badge || 'Group / Coordinator Directive')}</span>
+            <strong style="margin-left:6px">Start @ ${esc(sa.site)}?</strong>
+            <span class="muted" style="margin-left:6px">${esc(sa.reason || '')}</span>
+          </div>
+          <div class="row" style="gap:6px">
+            <button class="pd-mini-btn ok" data-site="${pdAttr(sa.site)}" onclick="pdRouteAction('confirm_directive_start', this.dataset.site)">✓ Confirm Start</button>
+            <button class="pd-mini-btn warn" data-site="${pdAttr(sa.site)}" onclick="pdRouteAction('dismiss_directive_start', this.dataset.site)">✕ Override</button>
+          </div>
+        </div>`;
+    } else {
+      dirBox.innerHTML = '';
+    }
+  }
+
   // Selected site for On-Site cockpit
   let selSite = window.__pdSelectedSite;
   if (!selSite || !bySite[selSite]) {
@@ -735,6 +773,73 @@ function renderPhaseD(data) {
           <button class="pd-mini-btn bad" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('skip', this.dataset.site)">Skip</button>
         </div>
       </div>`).join('') : '<div class="muted">No stops remaining today.</div>';
+  }
+
+  // Corridor Morning Check & Teammate Site Coverage
+  const corrCard = document.getElementById('pd-corridor-check-card');
+  const corrSum = document.getElementById('pd-corridor-summary');
+  const corrLead = document.getElementById('pd-corridor-lead');
+  const tmCovEl = document.getElementById('pd-teammate-cov');
+  const corr = pd.corridor_morning_check || {};
+  const tmCov = pd.teammate_site_coverage || [];
+  if (corrCard && corrSum) {
+    if (corr.enabled || tmCov.length) {
+      corrCard.style.display = 'block';
+      corrSum.textContent = corr.summary_line || 'No outward corridor stops flagged.';
+      if (corrLead) {
+        if (corr.recommended_corridor_start) {
+          corrLead.style.display = 'inline-block';
+          corrLead.textContent = 'Start: ' + corr.recommended_corridor_start;
+        } else {
+          corrLead.style.display = 'none';
+        }
+      }
+      if (tmCovEl) {
+        tmCovEl.innerHTML = tmCov.length
+          ? tmCov.map(tc => `<span class="pill" title="${pdAttr(tc.note || '')}">👥 ${esc(tc.teammate)} @ ${esc(tc.site)}${tc.time_label ? ' (' + esc(tc.time_label) + ')' : ''}</span>`).join('')
+          : '';
+      }
+    } else {
+      corrCard.style.display = 'none';
+    }
+  }
+
+  // Staged Hub / SDS Deliveries Planner
+  const delCard = document.getElementById('pd-deliveries-card');
+  const delList = document.getElementById('pd-deliveries-list');
+  const delCnt = document.getElementById('pd-deliveries-count');
+  const deliveries = pd.staged_deliveries || [];
+  if (delCard && delList && delCnt) {
+    if (deliveries.length) {
+      delCard.style.display = 'block';
+      delCnt.textContent = `${deliveries.length} staged`;
+      delList.innerHTML = deliveries.map(d => {
+        const pill = d.status_pill || '';
+        const recCls = d.recommendation_code === 'pick_up_today' ? 'ok' : (d.recommendation_code === 'later_today' ? 'P2' : 'pd-status-flexible');
+        const sigs = (d.signals_matched || []).join('+');
+        return `
+          <div class="pd-radar-item corridor" style="margin-bottom:7px">
+            <div class="row">
+              <div>
+                <span class="badge ${recCls}">${esc(d.recommendation)}</span>
+                <strong style="margin-left:4px">${esc(d.destination_site)}</strong>
+                ${d.ticket_id ? `<span class="muted"> #${esc(d.ticket_id)}</span>` : ''}
+              </div>
+              <span class="muted" style="font-size:0.74rem">[${esc(sigs)}]</span>
+            </div>
+            <div style="font-size:0.83rem;margin-top:3px">${esc(d.item_summary)}</div>
+            <div class="muted" style="font-size:0.78rem;margin-top:2px">${esc(d.recommendation_reason)}</div>
+            ${d.teammate_hint ? `<div style="font-size:0.78rem;color:#a5d6ff;margin-top:2px">👥 ${esc(d.teammate_hint)}</div>` : ''}
+            <div class="row" style="margin-top:6px;gap:4px;justify-content:flex-start">
+              <button class="pd-mini-btn ${pill === 'grab_today' ? 'active' : 'ok'}" data-did="${pdAttr(d.delivery_id)}" onclick="pdRouteAction('set_delivery_status','',{delivery_id:this.dataset.did,status:'grab_today'})">Grab Today</button>
+              <button class="pd-mini-btn ${pill === 'later_or_another_day' ? 'active' : 'warn'}" data-did="${pdAttr(d.delivery_id)}" onclick="pdRouteAction('set_delivery_status','',{delivery_id:this.dataset.did,status:'later_or_another_day'})">Later/Another Day</button>
+              <button class="pd-mini-btn ${pill === 'teammate_grabbing' ? 'active' : ''}" data-did="${pdAttr(d.delivery_id)}" onclick="pdRouteAction('set_delivery_status','',{delivery_id:this.dataset.did,status:'teammate_grabbing'})">Teammate Grabbing</button>
+            </div>
+          </div>`;
+      }).join('');
+    } else {
+      delCard.style.display = 'none';
+    }
   }
 
   // Corridor & Emerging Radar

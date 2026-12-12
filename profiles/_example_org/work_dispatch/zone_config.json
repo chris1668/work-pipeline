@@ -55,6 +55,32 @@
     "default_commute_minutes": 15,
     "planning_space_label": "Planning Space / Tech Office"
   },
+  "commute_corridor": {
+    "enabled": true,
+    "tier_1_gateways": [
+      "North High School"
+    ],
+    "tier_1b_extensions": [],
+    "tier_2_feeders": [],
+    "tier_3_hub_sites": []
+  },
+  "delivery_logistics": {
+    "enabled": true,
+    "pickup_hub_site": "Planning Space / Tech Office",
+    "zone_tags": [
+      "#zonea"
+    ],
+    "delivery_tags": [
+      "#delivery"
+    ],
+    "staging_keywords": [
+      "placed on the sds",
+      "on the sds",
+      "ready for delivery",
+      "staged for delivery",
+      "waiting for delivery"
+    ]
+  },
   "metrics": {
     "peer_group_label": "Peer Tier 1",
     "zone_team_label": "Zone A",

@@ -133,6 +133,128 @@ INTERNAL_FIREWALL_RE = re.compile(
     re.I,
 )
 
+GROUP_DIRECTIVE_RE = re.compile(
+    r"\b(all\s+hands|everyone|team|crew|summer\s+(?:crew|move|team|project)|"
+    r"let'?s\s+(?:meet|start|begin|kick\s+off)|we(?:'re|\s+are|\s+will|'ll)\s+(?:start(?:ing)?|meet(?:ing)?|head(?:ing)?)|"
+    r"both\s+of\s+(?:us|you)|coordinator|field\s+lead|group\s+start|meet\s+up\s+at)\b",
+    re.I,
+)
+DIRECT_SECOND_PERSON_RE = re.compile(
+    r"\b(can\s+you\s+(?:start|head|go|cover|take)|could\s+you\s+(?:start|head|go|cover)|"
+    r"please\s+(?:start|head|go)\s+(?:at|to)|need\s+you\s+(?:at|to\s+start)|you(?:'re|\s+are)\s+starting\s+at)\b",
+    re.I,
+)
+SOLO_SELF_STATUS_RE = re.compile(
+    r"(?:^\s*(?:starting|heading|going|at)\b|\b(?:i'?m|i\s+am|i'?ll\s+be|i\s+will\s+be)\s+(?:start(?:ing)?|head(?:ing)?|at|over\s+at)\b)",
+    re.I,
+)
+TEAMS_DELIVERY_NL_RE = re.compile(
+    r"\b(ready\s+for\s+delivery|waiting\s+for\s+delivery|staged\s+for\s+delivery|"
+    r"placed\s+on\s+the\s+sds|on\s+the\s+sds|sds\s+(?:shelf|staging|rack)|"
+    r"waiting\s+for\s+(?:pickup|drop-?off)|delivery\s+(?:for|to|ready|waiting)|"
+    r"drop\s+off\s+(?:at|for|to))\b",
+    re.I,
+)
+
+
+def _tech_identity_tokens(zone_cfg: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """Return (full_names_lower, first_or_handle_tokens_lower) from configured assigned_tech_names."""
+    full_names: set[str] = set()
+    tokens: set[str] = set()
+    for raw in zone_cfg.get("assigned_tech_names") or []:
+        val = str(raw or "").strip().lower()
+        if not val:
+            continue
+        full_names.add(val)
+        for part in re.split(r"[\s._@-]+", val):
+            if len(part) >= 3:
+                tokens.add(part)
+    return full_names, tokens
+
+
+def is_self_author(author: str, zone_cfg: dict[str, Any]) -> bool:
+    a = str(author or "").strip().lower()
+    if not a:
+        return False
+    if a in {"me", "you", "self"}:
+        return True
+    full_names, tokens = _tech_identity_tokens(zone_cfg)
+    if a in full_names or any(fn in a for fn in full_names):
+        return True
+    a_parts = [p for p in re.split(r"[\s,._@-]+", a) if len(p) >= 3]
+    if len(a_parts) >= 2 and all(p in tokens for p in a_parts[:2]):
+        return True
+    return False
+
+
+def classify_teams_location_intent(
+    author: str,
+    text: str,
+    zone_cfg: dict[str, Any],
+    is_dm: bool = False,
+) -> str:
+    """Classify a chat/Teams location mention into one of 5 intents:
+    - self_authored
+    - direct_assignment
+    - group_or_relayed_directive
+    - solo_teammate_status
+    - general_mention
+    """
+    txt = str(text or "").strip()
+    if not txt:
+        return "general_mention"
+    has_start_phrase = bool(extract_start_site_from_text(txt, zone_cfg))
+    full_names, tokens = _tech_identity_tokens(zone_cfg)
+    low = txt.lower()
+
+    mentions_me = any(re.search(rf"(?:@|\b){re.escape(tok)}\b", low) for tok in (full_names | tokens) if len(tok) >= 3)
+    self_post = is_self_author(author, zone_cfg)
+
+    if self_post and has_start_phrase:
+        return "self_authored"
+
+    if has_start_phrase:
+        if mentions_me or (is_dm and DIRECT_SECOND_PERSON_RE.search(txt)):
+            return "direct_assignment"
+        if GROUP_DIRECTIVE_RE.search(txt):
+            return "group_or_relayed_directive"
+        # Non-self author stating a start site without addressing tech or group -> solo teammate status!
+        if author.strip() and not self_post:
+            return "solo_teammate_status"
+        # Unknown author (e.g. raw fallback line without DOM author): check if phrasing is group vs self
+        if SOLO_SELF_STATUS_RE.search(txt) and not author.strip():
+            return "self_authored"
+        return "group_or_relayed_directive"
+
+    return "general_mention"
+
+
+def get_site_corridor_tier(site: str, zone_cfg: dict[str, Any]) -> tuple[str, int, str]:
+    """Return (tier_id, numeric_rank, human_label) from configured 3-Tier Outward Commute Corridor."""
+    cc = zone_cfg.get("commute_corridor")
+    if not isinstance(cc, dict) or not cc.get("enabled", True):
+        return ("unconfigured", 5, "")
+    s_low = str(site or "").strip().lower()
+    if not s_low:
+        return ("tier_3", 4, "Tier 3 Outer / Hub")
+
+    t1 = {str(x).strip().lower() for x in (cc.get("tier_1_gateways") or [])}
+    t1b = {str(x).strip().lower() for x in (cc.get("tier_1b_extensions") or [])}
+    t2 = {str(x).strip().lower() for x in (cc.get("tier_2_feeders") or [])}
+    t3_hub = {str(x).strip().lower() for x in (cc.get("tier_3_hub_sites") or [])}
+
+    if s_low in t1:
+        return ("tier_1", 1, "Tier 1 Home-Corridor Gateway")
+    if s_low in t1b:
+        return ("tier_1b", 2, "Tier 1B Straight-Shot Extension")
+    if s_low in t2:
+        return ("tier_2", 3, "Tier 2 Outward Feeder")
+    if s_low in t3_hub:
+        return ("tier_3_hub", 4, "Tier 3 Support Hub")
+    if t1 or t1b or t2:
+        return ("tier_3", 4, "Tier 3 Outer Site")
+    return ("unconfigured", 5, "")
+
 DEFAULT_ROUTING_CFG: dict[str, Any] = {
     "workday_start_time": "07:00",
     "workday_end_time": "16:00",
@@ -187,6 +309,9 @@ def default_route_overrides() -> dict[str, Any]:
         "morning_baseline_ticket_ids": [],
         "morning_baseline_sites": [],
         "tomorrow_applied_date": "",
+        "confirmed_directive_site": "",
+        "dismissed_directive_sites": [],
+        "delivery_statuses": {},
     }
 
 
@@ -365,11 +490,13 @@ def classify_ticket_prime_and_context(ticket: dict[str, Any], clean_fn, safe_scr
     """
     subj = str(ticket.get("subject") or "")
     snip = str(ticket.get("snippet") or "")
-    blob = f"{subj} {snip}"
+    inotes = str(ticket.get("internal_notes") or "")
+    blob = f"{subj} {snip} {inotes}"
     tier = str(ticket.get("impact_tier") or "P2")
     score = int(ticket.get("impact_score") or 50)
     reasons = list(ticket.get("impact_reasons") or [])
     deprio = bool(ticket.get("deprioritized", False))
+    is_supply_delivery = bool(eng.SUPPLY_DELIVERY_RE.search(blob) and not eng.ACTIVE_OUTAGE_EMERGENCY_RE.search(blob))
 
     prime_driver = False
     prime_kind = ""
@@ -393,6 +520,12 @@ def classify_ticket_prime_and_context(ticket: dict[str, Any], clean_fn, safe_scr
         deprio = False
         if "Network / AP down" not in reasons:
             reasons.insert(0, "Network / AP down")
+    elif is_supply_delivery:
+        # Never misclassify staged supply/equipment deliveries as classroom-down emergencies
+        prime_driver = False
+        if tier in ("P0", "P1"):
+            tier = "P2"
+        score = min(score, 52)
     elif URGENT_BLOCK_RE.search(blob):
         prime_driver = True
         prime_kind = "urgent_block"
@@ -454,6 +587,32 @@ def classify_ticket_prime_and_context(ticket: dict[str, Any], clean_fn, safe_scr
     }
 
 
+def _has_delivery_hashtag(text: str, zone_cfg: dict[str, Any]) -> bool:
+    dl_cfg = zone_cfg.get("delivery_logistics") or {}
+    d_tags = [str(t).strip().lower() for t in (dl_cfg.get("delivery_tags") or ["#delivery"]) if str(t).strip()]
+    z_tags = [str(t).strip().lower() for t in (dl_cfg.get("zone_tags") or []) if str(t).strip()]
+    low = str(text or "").lower()
+    if not any(dt in low for dt in d_tags):
+        return False
+    if not z_tags:
+        return True
+    return any(zt in low for zt in z_tags)
+
+
+def _has_sds_staging_keywords(text: str, zone_cfg: dict[str, Any]) -> bool:
+    dl_cfg = zone_cfg.get("delivery_logistics") or {}
+    kws = [
+        str(k).strip().lower()
+        for k in (
+            dl_cfg.get("staging_keywords")
+            or ["placed on the sds", "on the sds", "ready for delivery", "staged for delivery", "waiting for delivery"]
+        )
+        if str(k).strip()
+    ]
+    low = str(text or "").lower()
+    return any(kw in low for kw in kws)
+
+
 def capture_teams_thread_signals(
     state: dict[str, Any],
     thread: dict[str, Any],
@@ -461,34 +620,64 @@ def capture_teams_thread_signals(
     now_iso: str,
 ) -> list[dict[str, Any]]:
     chat_title = str(thread.get("chat_title") or "Teams Chat")
+    is_dm = bool(thread.get("is_dm", False))
     msgs = thread.get("messages") or []
     fb = str(thread.get("fallback_text") or "").strip()
 
-    chunks: list[str] = []
-    for m in msgs[-25:]:
+    msg_entries: list[dict[str, str]] = []
+    for m in msgs[-30:]:
+        if not isinstance(m, dict):
+            continue
         txt = str(m.get("text") or "").strip()
         if txt:
-            chunks.append(txt)
-    if not chunks and fb:
-        chunks = [ln.strip() for ln in fb.splitlines() if len(ln.strip()) >= 6][-30:]
+            msg_entries.append({
+                "author": str(m.get("author") or "").strip(),
+                "time": str(m.get("time") or "").strip(),
+                "text": txt,
+            })
+    if not msg_entries and fb:
+        for ln in fb.splitlines()[-30:]:
+            if len(ln.strip()) >= 6:
+                msg_entries.append({"author": "", "time": "", "text": ln.strip()})
 
     found: list[dict[str, Any]] = []
     latest_start: dict[str, Any] | None = None
 
-    for txt in chunks:
+    for entry in msg_entries:
+        author = entry["author"]
+        txt = entry["text"]
         s_site = extract_start_site_from_text(txt, zone_cfg)
         if s_site:
-            tm = parse_time_to_minutes(txt)
-            latest_start = {
-                "kind": "start_site",
-                "site": s_site,
-                "time_mins": tm,
-                "time_label": fmt_minutes_12h(tm) if tm is not None else "",
-                "source": "teams",
-                "channel": chat_title[:40],
-                "title": txt[:120],
-                "captured_at": now_iso,
-            }
+            intent = classify_teams_location_intent(author, txt, zone_cfg, is_dm=is_dm)
+            tm = parse_time_to_minutes(txt) or parse_time_to_minutes(entry["time"])
+            if intent == "solo_teammate_status":
+                found.append({
+                    "kind": "teammate_coverage",
+                    "intent": intent,
+                    "author": author or "Teammate",
+                    "site": s_site,
+                    "time_mins": tm,
+                    "time_label": fmt_minutes_12h(tm) if tm is not None else "",
+                    "source": "teams",
+                    "channel": chat_title[:40],
+                    "title": txt[:140],
+                    "captured_at": now_iso,
+                })
+            elif intent in ("self_authored", "direct_assignment", "group_or_relayed_directive"):
+                prio_map = {"self_authored": 90, "direct_assignment": 85, "group_or_relayed_directive": 72}
+                latest_start = {
+                    "kind": "start_site",
+                    "intent": intent,
+                    "author": author,
+                    "site": s_site,
+                    "time_mins": tm,
+                    "time_label": fmt_minutes_12h(tm) if tm is not None else "",
+                    "source": "teams",
+                    "channel": chat_title[:40],
+                    "title": txt[:140],
+                    "priority": prio_map[intent],
+                    "captured_at": now_iso,
+                }
 
         tm_meet = parse_time_to_minutes(txt)
         if tm_meet is not None and MEETUP_HINT_RE.search(txt):
@@ -496,12 +685,33 @@ def capture_teams_thread_signals(
             if m_site:
                 found.append({
                     "kind": "meetup",
+                    "author": author,
                     "site": m_site,
                     "time_mins": tm_meet,
                     "time_label": fmt_minutes_12h(tm_meet),
                     "source": "teams",
                     "channel": chat_title[:40],
-                    "title": txt[:120],
+                    "title": txt[:140],
+                    "captured_at": now_iso,
+                })
+
+        # Capture Teams delivery signals (Pattern 1 hashtag + Pattern 2 natural-language announcement)
+        has_ht = _has_delivery_hashtag(txt, zone_cfg)
+        has_nl = bool(TEAMS_DELIVERY_NL_RE.search(txt))
+        if has_ht or has_nl:
+            d_site = find_site_in_text_ordered(txt, zone_cfg)
+            tref = eng.extract_ticket_ref(txt)
+            if d_site or tref or has_ht:
+                found.append({
+                    "kind": "delivery_notice",
+                    "signal_pattern": "hashtag" if has_ht else "teams_nl",
+                    "also_teams_nl": has_nl,
+                    "author": author,
+                    "site": d_site or "",
+                    "ticket_ref": tref,
+                    "source": "teams",
+                    "channel": chat_title[:40],
+                    "title": txt[:180],
                     "captured_at": now_iso,
                 })
 
@@ -516,12 +726,12 @@ def capture_teams_thread_signals(
         seen_keys: set[tuple[Any, ...]] = set()
         merged: list[dict[str, Any]] = []
         for sig in existing + found:
-            key = (sig.get("kind"), sig.get("site"), sig.get("time_mins"), sig.get("source"))
+            key = (sig.get("kind"), sig.get("site"), sig.get("ticket_ref"), sig.get("author"), sig.get("time_mins"), sig.get("source"))
             if key in seen_keys:
                 continue
             seen_keys.add(key)
             merged.append(sig)
-        state["route_signals"] = merged[-25:]
+        state["route_signals"] = merged[-40:]
     return found
 
 
@@ -550,10 +760,18 @@ def extract_route_anchors(
             "duration_mins": int(duration_mins),
         })
 
+    confirmed_dir_site = str(ov.get("confirmed_directive_site") or "").strip().lower()
+    dismissed_dir_sites = {str(x).strip().lower() for x in (ov.get("dismissed_directive_sites") or [])}
+    teammate_coverage: list[dict[str, Any]] = []
+    seen_cov: set[tuple[str, str]] = set()
+
     if ov.get("start_site"):
         start_candidates.append({
             "site": str(ov["start_site"]),
             "source": "manual",
+            "intent": "manual_override",
+            "provenance_badge": "",
+            "needs_confirmation": False,
             "reason": f"Manual start-of-day override ({ov['start_site']})",
             "time_mins": None,
             "priority": 100,
@@ -580,15 +798,45 @@ def extract_route_anchors(
         if not isinstance(sig, dict):
             continue
         site = str(sig.get("site") or "")
+        if sig.get("kind") == "teammate_coverage" and site:
+            who = clean_fn(str(sig.get("author") or "Teammate"))[:40]
+            ck = (who.lower(), site.lower())
+            if ck not in seen_cov:
+                seen_cov.add(ck)
+                teammate_coverage.append({
+                    "teammate": who,
+                    "site": site,
+                    "time_label": str(sig.get("time_label") or ""),
+                    "channel": str(sig.get("channel") or "Teams"),
+                    "note": clean_fn(str(sig.get("title") or ""))[:110],
+                })
+            continue
         if not site:
             continue
         if sig.get("kind") == "start_site":
+            intent = str(sig.get("intent") or "self_authored")
+            if intent == "solo_teammate_status":
+                continue
+            if intent == "group_or_relayed_directive" and site.lower() in dismissed_dir_sites:
+                continue
+            is_confirmed = (intent == "group_or_relayed_directive" and site.lower() == confirmed_dir_site)
+            author_lbl = clean_fn(str(sig.get("author") or "")).strip()
+            chan_lbl = str(sig.get("channel") or "chat")
+            prov_badge = ""
+            if intent == "group_or_relayed_directive":
+                prov_badge = f"Group / Coordinator Directive • {author_lbl + ' in ' if author_lbl else ''}{chan_lbl}"
+            elif intent == "direct_assignment":
+                prov_badge = f"Direct Assignment • {author_lbl or chan_lbl}"
             start_candidates.append({
                 "site": site,
                 "source": str(sig.get("source") or "teams"),
-                "reason": clean_fn(f"Teams start anchor ({sig.get('channel') or 'chat'}): {sig.get('title') or site}")[:115],
+                "intent": intent,
+                "provenance_badge": prov_badge,
+                "needs_confirmation": bool(intent == "group_or_relayed_directive" and not is_confirmed),
+                "confirmed": is_confirmed,
+                "reason": clean_fn(f"Teams start anchor ({chan_lbl}): {sig.get('title') or site}")[:115],
                 "time_mins": sig.get("time_mins"),
-                "priority": 80,
+                "priority": 92 if is_confirmed else int(sig.get("priority") or 80),
             })
         elif sig.get("kind") == "meetup" and sig.get("time_mins") is not None:
             _add_meetup(site, int(sig["time_mins"]), str(sig.get("title") or "Teams meetup"), "teams", 30)
@@ -599,15 +847,40 @@ def extract_route_anchors(
         blob = f"{c.get('title') or ''} {c.get('snippet') or ''}"
         src_raw = str(c.get("source") or "teams").lower()
         src_tag = "teams" if src_raw.startswith("teams") else "outlook"
+        c_author = str(c.get("author") or "").strip()
         s_site = extract_start_site_from_text(blob, zone_cfg)
         if s_site:
-            start_candidates.append({
-                "site": s_site,
-                "source": src_tag,
-                "reason": clean_fn(f"{src_tag.title()} start anchor: {c.get('title') or s_site}")[:115],
-                "time_mins": parse_time_to_minutes(blob),
-                "priority": 75 if src_tag == "teams" else 60,
-            })
+            intent = classify_teams_location_intent(c_author, blob, zone_cfg, is_dm=bool(c.get("is_dm", False)))
+            if intent == "solo_teammate_status":
+                who = clean_fn(c_author or "Teammate")[:40]
+                ck = (who.lower(), s_site.lower())
+                if ck not in seen_cov:
+                    seen_cov.add(ck)
+                    teammate_coverage.append({
+                        "teammate": who,
+                        "site": s_site,
+                        "time_label": "",
+                        "channel": str(c.get("channel_name") or src_tag.title()),
+                        "note": clean_fn(blob)[:110],
+                    })
+            elif not (intent == "group_or_relayed_directive" and s_site.lower() in dismissed_dir_sites):
+                is_confirmed = (intent == "group_or_relayed_directive" and s_site.lower() == confirmed_dir_site)
+                prov_badge = (
+                    f"Group / Coordinator Directive • {c.get('channel_name') or src_tag.title()}"
+                    if intent == "group_or_relayed_directive"
+                    else ""
+                )
+                start_candidates.append({
+                    "site": s_site,
+                    "source": src_tag,
+                    "intent": intent,
+                    "provenance_badge": prov_badge,
+                    "needs_confirmation": bool(intent == "group_or_relayed_directive" and not is_confirmed),
+                    "confirmed": is_confirmed,
+                    "reason": clean_fn(f"{src_tag.title()} start anchor: {c.get('title') or s_site}")[:115],
+                    "time_mins": parse_time_to_minutes(blob),
+                    "priority": 92 if is_confirmed else (75 if src_tag == "teams" else 60),
+                })
         tm = parse_time_to_minutes(blob)
         if tm is not None and MEETUP_HINT_RE.search(blob):
             m_site = str(c.get("site") or "")
@@ -625,6 +898,7 @@ def extract_route_anchors(
     return {
         "start_anchor": start_candidates[0] if start_candidates else None,
         "start_candidates": start_candidates[:5],
+        "teammate_site_coverage": teammate_coverage,
         "meetups": meetups,
         "meetups_by_site": meetups_by_site,
     }
@@ -665,6 +939,260 @@ def estimate_stay_minutes(
     if total <= 0:
         return min_stay
     return max(min_stay, min(max_stay, int(round(total))))
+
+
+def build_corridor_morning_check(
+    active_pool: list[dict[str, Any]],
+    start_anchor: dict[str, Any] | None,
+    zone_cfg: dict[str, Any],
+) -> dict[str, Any]:
+    """Build compact 3-Tier Outward Commute Corridor morning summary (Tier 1 -> Tier 1B -> Tier 2 -> Tier 3)."""
+    cc = zone_cfg.get("commute_corridor")
+    enabled = bool(isinstance(cc, dict) and cc.get("enabled", True) and (cc.get("tier_1_gateways") or cc.get("tier_2_feeders")))
+    if not enabled:
+        return {"enabled": False, "summary_line": "", "recommended_corridor_start": "", "recommended_tier_label": "", "tiers": {}}
+
+    tiers: dict[str, list[dict[str, Any]]] = {"tier_1": [], "tier_1b": [], "tier_2": [], "tier_3": []}
+    for c in active_pool:
+        non_dep = [t for t in c.get("tickets", []) if not t.get("checked") and not t.get("deprioritized")]
+        if not non_dep and not c.get("meetups") and not c.get("open_comms_count"):
+            continue
+        tid = c.get("corridor_tier") or "tier_3"
+        bucket = "tier_3" if tid in ("tier_3", "tier_3_hub", "unconfigured") else tid
+        tiers.setdefault(bucket, []).append({
+            "site": c["site"],
+            "open_count": c.get("open_count", 0),
+            "p0_count": c.get("p0_count", 0),
+            "p1_count": c.get("p1_count", 0),
+            "max_impact_score": c.get("max_impact_score", 0),
+        })
+
+    for b in tiers.values():
+        b.sort(key=lambda x: (-x["p0_count"], -x["p1_count"], -x["max_impact_score"], x["site"]))
+
+    rec_site = ""
+    rec_lbl = ""
+    if not start_anchor:
+        for bk, lbl in (
+            ("tier_1", "Tier 1 Home-Corridor Gateway"),
+            ("tier_1b", "Tier 1B Straight-Shot Extension"),
+            ("tier_2", "Tier 2 Outward Feeder"),
+        ):
+            if tiers.get(bk):
+                rec_site = tiers[bk][0]["site"]
+                rec_lbl = lbl
+                break
+
+    parts: list[str] = []
+    for bk, short in (("tier_1", "T1 Gateways"), ("tier_1b", "T1B Extension"), ("tier_2", "T2 Feeders"), ("tier_3", "T3 Hub/Outer")):
+        items = tiers.get(bk) or []
+        if items:
+            names = ", ".join(f"{x['site']} ({x['open_count']})" for x in items[:3])
+            parts.append(f"{short}: {names}")
+    summary = " -> ".join(parts) if parts else "Zero gateway/feeder stops needing morning pickup."
+    return {
+        "enabled": True,
+        "recommended_corridor_start": rec_site,
+        "recommended_tier_label": rec_lbl,
+        "summary_line": summary,
+        "tiers": tiers,
+    }
+
+
+def detect_staged_deliveries(
+    state: dict[str, Any],
+    tickets: list[dict[str, Any]],
+    comms: list[dict[str, Any]],
+    zone_cfg: dict[str, Any],
+    today_cards: list[dict[str, Any]],
+    teammate_coverage: list[dict[str, Any]],
+    clean_fn,
+) -> list[dict[str, Any]]:
+    """Detect, correlate & deduplicate staged hub/SDS deliveries across all 3 real-world signals:
+    (1) `#delivery` + configured `zone_tags` hashtag markers
+    (2) Natural-language Teams delivery notices
+    (3) Ticket conversation / internal notes across BOTH assigned and shared zone queues
+    """
+    dl_cfg = zone_cfg.get("delivery_logistics") or {}
+    if not dl_cfg.get("enabled", True):
+        return []
+    hub_site = str(dl_cfg.get("pickup_hub_site") or (zone_cfg.get("morning_brief") or {}).get("planning_space_label") or "Support Hub")
+    ov = ensure_route_overrides(state)
+    status_map: dict[str, str] = ov.get("delivery_statuses") or {}
+
+    records: dict[str, dict[str, Any]] = {}
+
+    def _upsert(key: str, *, ticket_id: str, dest_site: str, summary: str, pattern: str, assigned_to_me: bool, assignee: str, url: str = "") -> None:
+        rec = records.get(key)
+        if rec is None:
+            rec = {
+                "delivery_id": key,
+                "ticket_id": ticket_id,
+                "destination_site": dest_site or "Unmapped / Zone Site",
+                "pickup_hub_site": hub_site,
+                "item_summary": clean_fn(summary)[:150],
+                "signals_matched": [],
+                "assigned_to_me": assigned_to_me,
+                "assignee": clean_fn(assignee) if assignee else "Unassigned",
+                "url": url,
+            }
+            records[key] = rec
+        if pattern not in rec["signals_matched"]:
+            rec["signals_matched"].append(pattern)
+        if ticket_id and not rec["ticket_id"]:
+            rec["ticket_id"] = ticket_id
+        if dest_site and (not rec["destination_site"] or rec["destination_site"] == "Unmapped / Zone Site"):
+            rec["destination_site"] = dest_site
+        if assigned_to_me:
+            rec["assigned_to_me"] = True
+        if url and not rec["url"]:
+            rec["url"] = url
+
+    # Scan tickets (BOTH assigned_to_me AND shared zone queue!)
+    ticket_by_norm: dict[str, dict[str, Any]] = {}
+    for t in tickets:
+        if t.get("checked"):
+            continue
+        tid = str(t.get("id") or "").strip()
+        tnorm = tid.lstrip("#").lstrip("0") or tid
+        if tnorm:
+            ticket_by_norm[tnorm] = t
+        blob = f"{t.get('subject', '')} {t.get('snippet', '')} {t.get('internal_notes', '')}"
+        has_ht = _has_delivery_hashtag(blob, zone_cfg)
+        has_notes = _has_sds_staging_keywords(blob, zone_cfg)
+        if has_ht or has_notes:
+            key = f"tkt-{tnorm}" if tnorm else f"site-{(t.get('site') or 'zone').lower()}"
+            if has_ht:
+                _upsert(
+                    key,
+                    ticket_id=tid,
+                    dest_site=str(t.get("site") or ""),
+                    summary=str(t.get("subject") or blob),
+                    pattern="hashtag",
+                    assigned_to_me=bool(t.get("assigned_to_me")),
+                    assignee=str(t.get("assignee") or "Unassigned"),
+                    url=str(t.get("url") or ""),
+                )
+            if has_notes:
+                _upsert(
+                    key,
+                    ticket_id=tid,
+                    dest_site=str(t.get("site") or ""),
+                    summary=str(t.get("subject") or blob),
+                    pattern="ticket_notes",
+                    assigned_to_me=bool(t.get("assigned_to_me")),
+                    assignee=str(t.get("assignee") or "Unassigned"),
+                    url=str(t.get("url") or ""),
+                )
+
+    # Scan Teams route_signals (`delivery_notice`) + active comms_tasks
+    chat_items: list[dict[str, Any]] = []
+    for sig in state.get("route_signals") or []:
+        if isinstance(sig, dict) and sig.get("kind") == "delivery_notice":
+            chat_items.append({
+                "text": str(sig.get("title") or ""),
+                "site": str(sig.get("site") or ""),
+                "ticket_ref": str(sig.get("ticket_ref") or ""),
+                "author": str(sig.get("author") or ""),
+                "url": "",
+            })
+    for c in comms:
+        if c.get("checked"):
+            continue
+        if str(c.get("source") or "").lower().startswith("teams"):
+            blob = f"{c.get('title', '')} {c.get('snippet', '')}"
+            chat_items.append({
+                "text": blob,
+                "site": str(c.get("site") or ""),
+                "ticket_ref": str(c.get("ticket_ref") or "") or eng.extract_ticket_ref(blob),
+                "author": str(c.get("author") or ""),
+                "url": str(c.get("url") or ""),
+            })
+
+    for ci in chat_items:
+        txt = ci["text"]
+        has_ht = _has_delivery_hashtag(txt, zone_cfg)
+        has_nl = bool(TEAMS_DELIVERY_NL_RE.search(txt))
+        if not (has_ht or has_nl):
+            continue
+        tref_raw = str(ci["ticket_ref"] or "").strip()
+        tnorm = tref_raw.lstrip("#").lstrip("0") or tref_raw
+        matched_t = ticket_by_norm.get(tnorm) if tnorm else None
+        dsite = (matched_t.get("site") if matched_t else "") or ci["site"] or find_site_in_text_ordered(txt, zone_cfg)
+        # Correlate with an already-detected ticket at the same destination site if ticket # wasn't pasted in chat!
+        key = ""
+        if tnorm:
+            key = f"tkt-{tnorm}"
+        elif dsite:
+            existing_for_site = next(
+                (k for k, v in records.items() if str(v.get("destination_site") or "").lower() == dsite.lower()),
+                "",
+            )
+            key = existing_for_site or f"site-{dsite.lower().replace(' ', '-')}"
+        else:
+            key = f"msg-{abs(hash(txt[:60])) % 100000}"
+
+        asg_me = bool(matched_t.get("assigned_to_me")) if matched_t else False
+        asg_who = str(matched_t.get("assignee") if matched_t else (ci["author"] or "Shared Zone"))
+        summary_txt = str(matched_t.get("subject") if matched_t else txt)
+        if has_ht:
+            _upsert(key, ticket_id=tref_raw, dest_site=dsite, summary=summary_txt, pattern="hashtag", assigned_to_me=asg_me, assignee=asg_who, url=ci["url"])
+        if has_nl:
+            _upsert(key, ticket_id=tref_raw, dest_site=dsite, summary=summary_txt, pattern="teams_nl", assigned_to_me=asg_me, assignee=asg_who, url=ci["url"])
+
+    # Compute route-aware pickup recommendation & teammate cross-check
+    today_sites_lower = {c["site"].lower() for c in today_cards}
+    passes_beyond_feeders = any((c.get("corridor_rank") or 4) >= 3 for c in today_cards)
+    visits_hub = hub_site.lower() in today_sites_lower
+    cov_by_site = {str(tc.get("site") or "").lower(): tc.get("teammate") or "Teammate" for tc in teammate_coverage}
+
+    out: list[dict[str, Any]] = []
+    for key, rec in records.items():
+        dest = rec["destination_site"]
+        dest_low = dest.lower()
+        dest_on_route = dest_low in today_sites_lower
+
+        if dest_on_route and (passes_beyond_feeders or visits_hub):
+            rec_label = "Pick Up Today on Route"
+            rec_code = "pick_up_today"
+            rec_reason = f"Route passes outward feeder/hub zone toward {dest} today."
+        elif dest_on_route or (len(today_cards) <= 4 and passes_beyond_feeders):
+            rec_label = "Defer to Later Today"
+            rec_code = "later_today"
+            rec_reason = f"Morning stays in inner corridor; swing by {hub_site} later today if heading toward {dest}."
+        else:
+            rec_label = "Defer to Another Day"
+            rec_code = "another_day"
+            rec_reason = f"{dest} is not on today's active stop loop — batch pickup next outward run."
+
+        teammate_hint = ""
+        tm_at_dest = cov_by_site.get(dest_low, "")
+        tm_at_hub = cov_by_site.get(hub_site.lower(), "")
+        asg_raw = rec.get("assignee", "")
+        non_me_assignee = bool(asg_raw and asg_raw.lower() not in {"unassigned", "shared zone"} and not rec["assigned_to_me"])
+
+        if tm_at_dest:
+            teammate_hint = f"{tm_at_dest} is covering {dest} today — likely to grab or easy handoff."
+        elif tm_at_hub:
+            teammate_hint = f"{tm_at_hub} is starting near {hub_site} — can coordinate pickup."
+        elif non_me_assignee and dest_on_route:
+            teammate_hint = f"Assigned to {asg_raw}, and you're visiting {dest} today — offer to grab for teammate?"
+        elif non_me_assignee:
+            teammate_hint = f"Held by teammate ({asg_raw}) in zone queue."
+
+        pill_val = status_map.get(key, "")
+        rec.update({
+            "recommendation": rec_label,
+            "recommendation_code": rec_code,
+            "recommendation_reason": rec_reason,
+            "teammate_hint": teammate_hint,
+            "status_pill": pill_val,
+        })
+        out.append(rec)
+
+    prio_rec = {"pick_up_today": 0, "later_today": 1, "another_day": 2}
+    out.sort(key=lambda r: (prio_rec.get(r["recommendation_code"], 3), 0 if r["assigned_to_me"] else 1, r["destination_site"]))
+    return out
 
 
 def _make_empty_card(sname: str, zone_cfg: dict[str, Any], priority_sites: set[str]) -> dict[str, Any]:
@@ -845,10 +1373,14 @@ def build_phase_d_enrichment(
         earliest_meetup = s_meetups[0] if s_meetups else None
         stay_ov = stay_overrides.get(sname)
         pending_notes_here = sum(1 for t in s_tix if t.get("room_done"))
+        c_tier_id, c_tier_rank, c_tier_lbl = get_site_corridor_tier(sname, zone_cfg)
 
         card.update({
             "zone": str(smeta.get("zone") or ""),
             "in_primary_zone": bool(smeta.get("in_primary_zone", True)),
+            "corridor_tier": c_tier_id,
+            "corridor_rank": c_tier_rank,
+            "corridor_tier_label": c_tier_lbl,
             "lat": smeta.get("lat"),
             "lon": smeta.get("lon"),
             "meetups": s_meetups,
@@ -921,12 +1453,16 @@ def build_phase_d_enrichment(
     def _base_rank(c: dict[str, Any]) -> tuple[Any, ...]:
         has_meetup = 0 if c["earliest_meetup_mins"] is not None else 1
         m_mins = c["earliest_meetup_mins"] if c["earliest_meetup_mins"] is not None else 9999
+        c_rank = int(c.get("corridor_rank") or 5)
+        has_corridor_work = 0 if (c_rank <= 3 and (c.get("open_count", 0) - c.get("deprioritized_count", 0)) > 0) else 1
         return (
             -c["security_count"],
             -c["p0_count"],
-            -c["prime_count"],
             has_meetup,
             m_mins,
+            has_corridor_work,
+            c_rank if has_corridor_work == 0 else 9,
+            -c["prime_count"],
             -c["max_impact_score"],
             0 if c["is_priority_site"] else 1,
             c["cluster_order"],
@@ -1388,6 +1924,18 @@ def build_phase_d_enrichment(
         })
     all_sites_picker.sort(key=lambda x: (0 if x["in_primary_zone"] else 1, -x["prime_count"], -x["open_count"], x["site"]))
 
+    teammate_cov = anchors.get("teammate_site_coverage") or []
+    corridor_check = build_corridor_morning_check(active_pool, start_anchor, zone_cfg)
+    staged_deliveries = detect_staged_deliveries(
+        state=state,
+        tickets=tickets,
+        comms=comms,
+        zone_cfg=zone_cfg,
+        today_cards=today_cards,
+        teammate_coverage=teammate_cov,
+        clean_fn=clean_fn,
+    )
+
     final_site_cards = today_cards + overflow_cards + completed_cards + skipped_cards
     active_cockpit_site = today_cards[0]["site"] if today_cards else (completed_cards[0]["site"] if completed_cards else "")
 
@@ -1401,6 +1949,9 @@ def build_phase_d_enrichment(
             "on_site_geofence": bool(cur_site),
             "current_site": cur_site,
             "start_anchor": start_anchor,
+            "teammate_site_coverage": teammate_cov,
+            "corridor_morning_check": corridor_check,
+            "staged_deliveries": staged_deliveries,
             "meetups": anchors.get("meetups") or [],
             "workday": {
                 "start_label": fmt_minutes_12h(workday_start_mins),
@@ -1740,8 +2291,40 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
         eng.save_state(profile_dir, st)
         return {"ok": True, "action": "set_lunch", "lunch_taken": ov["lunch_taken"], "lunch_start": ov["lunch_start"]}
 
+    if action == "set_delivery_status":
+        did = str(payload.get("delivery_id") or "").strip()
+        st_val = str(payload.get("status") or "").strip().lower()
+        if not did:
+            return {"ok": False, "error": "delivery_id is required."}
+        if st_val in ("", "clear"):
+            ov["delivery_statuses"].pop(did, None)
+        elif st_val in ("grab_today", "later_or_another_day", "teammate_grabbing"):
+            ov["delivery_statuses"][did] = st_val
+        else:
+            return {"ok": False, "error": f"Invalid delivery status: {st_val}"}
+        eng.save_state(profile_dir, st)
+        return {"ok": True, "action": "set_delivery_status", "delivery_id": did, "status": st_val}
+
     if not site:
         return {"ok": False, "error": f"Site is required for action '{action}'."}
+
+    if action == "confirm_directive_start":
+        ov["confirmed_directive_site"] = site
+        ov["dismissed_directive_sites"] = [s for s in (ov.get("dismissed_directive_sites") or []) if s.lower() != site.lower()]
+        if site not in ov["added_sites"]:
+            ov["added_sites"].append(site)
+        eng.save_state(profile_dir, st)
+        return {"ok": True, "action": "confirm_directive_start", "site": site}
+
+    if action == "dismiss_directive_start":
+        cur_dis = [str(s) for s in (ov.get("dismissed_directive_sites") or [])]
+        if site.lower() not in {x.lower() for x in cur_dis}:
+            cur_dis.append(site)
+        ov["dismissed_directive_sites"] = cur_dis
+        if str(ov.get("confirmed_directive_site") or "").lower() == site.lower():
+            ov["confirmed_directive_site"] = ""
+        eng.save_state(profile_dir, st)
+        return {"ok": True, "action": "dismiss_directive_start", "site": site}
 
     if action == "set_start":
         ov["start_site"] = site

@@ -403,7 +403,105 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
             plan_next = eng.build_daily_plan(prof_d, safe_screen=True)
             assert plan_next["phase_d"]["start_anchor"] and plan_next["phase_d"]["start_anchor"]["site"] == "Cedar Elementary", "Tomorrow pin must survive nightly wipe!"
 
-    print("[SELFTEST PASS] Phase A+B+C.2+D.2+Tuning OK: 7-4 Schedule/Lunch/Breaks, Malware Prime Drivers, Voice Profile, Room-Done Queue & Tomorrow Pins.")
+            # 9. Smart Morning Start Anchor (5-Intent Classifier), 3-Tier Outward Corridor, Closed-Ticket Pruning & Multi-Signal SDS Delivery Planner
+            prof_c = pathlib.Path(td) / "corridor_test"
+            (prof_c / "work_dispatch").mkdir(parents=True, exist_ok=True)
+            (prof_c / "org_context.json").write_text(
+                json.dumps({"org_name": "Example District", "local_llm": {"model": "qwen3.5:9b"}}),
+                encoding="utf-8",
+            )
+            (prof_c / "privacy_policy.json").write_text(json.dumps({"custom_redact_terms": []}), encoding="utf-8")
+            (prof_c / "work_dispatch" / "zone_config.json").write_text(
+                json.dumps({
+                    "zone_name": "Zone A",
+                    "freshservice_group_matches": ["zone a"],
+                    "assigned_tech_names": ["Alex Tech", "atech"],
+                    "teammates": ["Jordan Field"],
+                    "teams_filter": {"enabled": True, "allowed_channels": ["zone a", "field"]},
+                    "sites": {
+                        "Gateway One School": {"aliases": ["gateway one"], "address": "101 Gate Rd", "cluster_order": 5, "lat": 44.88, "lon": -123.06},
+                        "Extension School": {"aliases": ["extension"], "address": "102 Ext Rd", "cluster_order": 4, "lat": 44.90, "lon": -123.03},
+                        "Feeder Middle School": {"aliases": ["feeder middle"], "address": "103 Feeder Rd", "cluster_order": 3, "lat": 44.89, "lon": -123.04},
+                        "Central Tech Hub": {"aliases": ["tech hub", "central hub"], "address": "104 Hub Rd", "cluster_order": 1, "lat": 44.90, "lon": -123.00},
+                        "Outer Valley School": {"aliases": ["outer valley"], "address": "105 Outer Rd", "cluster_order": 2, "lat": 44.86, "lon": -123.02},
+                    },
+                    "commute_corridor": {
+                        "enabled": True,
+                        "tier_1_gateways": ["Gateway One School"],
+                        "tier_1b_extensions": ["Extension School"],
+                        "tier_2_feeders": ["Feeder Middle School"],
+                        "tier_3_hub_sites": ["Central Tech Hub"],
+                    },
+                    "delivery_logistics": {
+                        "enabled": True,
+                        "pickup_hub_site": "Central Tech Hub",
+                        "zone_tags": ["#zonea"],
+                        "delivery_tags": ["#delivery"],
+                        "staging_keywords": ["placed on the sds", "ready for delivery"],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            # Ingest tickets across tiers + a supply delivery ticket with projector keyword + a resolved ticket
+            eng.ingest_payload(prof_c, {
+                "tab_id": "freshservice_tickets",
+                "source_view_url": "https://helpdesk.example.org/a/tickets/filters/open",
+                "full_list_snapshot": True,
+                "tickets": [
+                    {"id": "5001", "group": "Zone A", "assignee": "Alex Tech", "site": "Outer Valley School", "subject": "Printer jam in office", "snippet": "Needs roller check", "status": "Open", "priority": "Medium"},
+                    {"id": "5002", "group": "Zone A", "assignee": "Alex Tech", "site": "Gateway One School", "subject": "Audio hum in Room 12", "snippet": "Check speaker cable", "status": "Open", "priority": "Medium"},
+                    {"id": "5003", "group": "Zone A", "assignee": "Unassigned", "site": "Feeder Middle School", "subject": "Projector HDMI adapter delivery", "snippet": "Item is ready for delivery and placed on the SDS", "status": "Open", "priority": "High"},
+                    {"id": "5004", "group": "Zone A", "assignee": "Alex Tech", "site": "Extension School", "subject": "Old closed ticket", "snippet": "Fixed yesterday", "status": "Resolved", "priority": "High"},
+                ],
+            })
+            # Teammate solo status ('Starting at Outer Valley School') MUST NOT hijack Alex Tech's start site!
+            eng.ingest_payload(prof_c, {
+                "tab_id": "teams_web",
+                "teams_thread": {
+                    "chat_title": "Zone A Field Chat",
+                    "messages": [
+                        {"author": "Jordan Field", "time": "6:50 AM", "text": "Starting at Outer Valley School this morning"},
+                        {"author": "Warehouse Desk", "time": "6:55 AM", "text": "#delivery #zonea Ticket #5003 HDMI adapter waiting for delivery to Feeder Middle School"},
+                    ],
+                },
+            })
+            plan_c = eng.build_daily_plan(prof_c, safe_screen=False)
+            pdc = plan_c["phase_d"]
+            # Closed ticket #5004 pruned immediately
+            c_tids = {t["id"] for c in plan_c["site_cards"] for t in c["tickets"]}
+            assert "5004" not in c_tids, f"Resolved ticket #5004 must be pruned immediately: {c_tids}"
+            # Teammate status went to teammate_site_coverage, NOT start_anchor
+            assert pdc["start_anchor"] is None, f"Solo teammate status must never override start_anchor: {pdc['start_anchor']}"
+            assert any(tc["site"] == "Outer Valley School" for tc in pdc["teammate_site_coverage"]), "Teammate coverage missing!"
+            # Outward Corridor Tier 1 Gateway One School leads Stop #1 & Morning Brief even though cluster_order=5!
+            assert plan_c["site_cards"][0]["site"] == "Gateway One School", f"Tier 1 corridor gateway should lead Stop #1, got {plan_c['site_cards'][0]['site']}"
+            assert plan_c["morning_brief"]["first_stop"] == "Gateway One School", f"Morning brief should route to Tier 1 gateway: {plan_c['morning_brief']}"
+            # Staged delivery #5003 must NOT be P0/prime_driver, and must correlate hashtag + teams_nl + ticket_notes into 1 card!
+            t5003 = next(t for c in plan_c["site_cards"] for t in c["tickets"] if t["id"] == "5003")
+            assert t5003["impact_tier"] == "P2" and t5003["prime_driver"] is False, f"Delivery ticket #5003 must not trigger P0 emergency: {t5003}"
+            assert len(pdc["staged_deliveries"]) == 1, f"Expected 1 deduplicated staged_delivery card, got {pdc['staged_deliveries']}"
+            sd0 = pdc["staged_deliveries"][0]
+            assert set(sd0["signals_matched"]) >= {"hashtag", "teams_nl", "ticket_notes"}, f"Expected 3-signal correlation: {sd0}"
+            assert sd0["recommendation_code"] == "pick_up_today", f"Expected route-aware Pick Up Today on Route: {sd0}"
+            pd.apply_route_override(prof_c, {"action": "set_delivery_status", "delivery_id": sd0["delivery_id"], "status": "grab_today"})
+            # Group directive provenance + confirm/override test
+            eng.ingest_payload(prof_c, {
+                "tab_id": "teams_web",
+                "teams_thread": {
+                    "chat_title": "Zone A Field Chat",
+                    "messages": [
+                        {"author": "Field Coordinator", "time": "7:02 AM", "text": "Team, let's start at Extension School for morning cart move"},
+                    ],
+                },
+            })
+            plan_dir = eng.build_daily_plan(prof_c, safe_screen=False)
+            sa_dir = plan_dir["phase_d"]["start_anchor"]
+            assert sa_dir and sa_dir["intent"] == "group_or_relayed_directive" and sa_dir["needs_confirmation"] is True, sa_dir
+            pd.apply_route_override(prof_c, {"action": "dismiss_directive_start", "site": "Extension School"})
+            plan_dis = eng.build_daily_plan(prof_c, safe_screen=False)
+            assert plan_dis["phase_d"]["start_anchor"] is None, "Dismissed group directive should clear start_anchor!"
+
+    print("[SELFTEST PASS] Phase A+B+C.2+D.2+Corridor+SDS OK: 5-Intent Teams Start, 3-Tier Corridor, Closed Pruning & 3-Signal SDS Delivery Planner.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:

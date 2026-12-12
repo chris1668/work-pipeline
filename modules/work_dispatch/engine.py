@@ -61,6 +61,25 @@ SUMMER_PROJECT_RE = re.compile(
     r"\b(summer|refresh|deployment|reimage|re-image|lab\s+setup|cart\s+prep|inventory|lifecycle|new\s+staff\s+setup|projector\s+install|classroom\s+move|imaging)\b",
     re.I,
 )
+TERMINAL_TICKET_STATUS_RE = re.compile(
+    r"^\s*(?:resolved|closed|cancelled|canceled|completed|archived|deleted)\b|\bstatus\s*[:=]\s*(?:resolved|closed|cancelled|canceled|completed)\b",
+    re.I,
+)
+SUPPLY_DELIVERY_RE = re.compile(
+    r"(?:#delivery\b|\b(?:placed\s+on\s+the\s+sds|on\s+the\s+sds|sds\s+(?:shelf|staging|rack)|"
+    r"ready\s+for\s+delivery|staged\s+for\s+delivery|waiting\s+for\s+delivery|"
+    r"supply\s+request|equipment\s+(?:delivery|drop-?off|request)|"
+    r"deliver(?:y\s+of)?\s+(?:new\s+|replacement\s+|spare\s+)?(?:adapter|cable|charger|dock|monitor|keyboard|mouse|headset|stylus|stand|power\s+cord))\b)",
+    re.I,
+)
+ACTIVE_OUTAGE_EMERGENCY_RE = re.compile(
+    r"\b(malware|virus|ransomware|phish|quarantine|bitlocker\s+recovery|wi-?fi\s+down|ap\s+down|switch\s+down|network\s+down|no\s+internet|cannot\s+teach|whole\s+class\s+blocked)\b",
+    re.I,
+)
+
+
+def is_terminal_ticket_status(status: Any) -> bool:
+    return bool(TERMINAL_TICKET_STATUS_RE.search(str(status or "").strip()))
 
 
 def dispatch_dir(profile_dir: pathlib.Path) -> pathlib.Path:
@@ -271,7 +290,7 @@ def score_ticket_impact(
     zone_cfg: dict[str, Any],
     summer_mode: bool = False,
 ) -> dict[str, Any]:
-    blob = f"{ticket.get('subject', '')} {ticket.get('snippet', '')} {ticket.get('status', '')}"
+    blob = f"{ticket.get('subject', '')} {ticket.get('snippet', '')} {ticket.get('internal_notes', '')} {ticket.get('status', '')}"
     reasons: list[str] = []
     tier = "P2"
     score = 50
@@ -285,8 +304,13 @@ def score_ticket_impact(
     is_cb_repair = bool(CHROMEBOOK_RE.search(blob) and CHROMEBOOK_SYMPTOM_RE.search(blob))
     is_cb_escalate = bool(CHROMEBOOK_ESCALATE_RE.search(blob))
     is_summer_proj = bool(summer_mode and SUMMER_PROJECT_RE.search(blob))
+    is_supply_delivery = bool(SUPPLY_DELIVERY_RE.search(blob) and not ACTIVE_OUTAGE_EMERGENCY_RE.search(blob))
 
-    if is_summer_proj:
+    if is_supply_delivery:
+        tier = "P2"
+        score = 48
+        reasons.append("Staged supply / equipment delivery (logistics)")
+    elif is_summer_proj:
         tier = "P1"
         score = max(score, 80)
         reasons.append("Summer Project Mode priority")
@@ -334,7 +358,7 @@ def score_ticket_impact(
             tier = "P3"
             score = 20
 
-    if not deprioritized and str(ticket.get("priority") or "").lower() in {"urgent", "high"} and tier == "P2":
+    if not deprioritized and not is_supply_delivery and str(ticket.get("priority") or "").lower() in {"urgent", "high"} and tier == "P2":
         tier = "P1"
         score = max(score, 75)
         reasons.append(f"Stated priority: {ticket.get('priority')}")
@@ -501,34 +525,65 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             _pc.record_metrics_tickets(profile_dir, payload["tickets"], zone_cfg=zone_cfg, source_tag=tab_id)
         except Exception:
             pass
-        by_id = {str(t.get("id")): t for t in st.get("tickets", []) if t.get("id")}
+        by_id = {
+            str(t.get("id")): t
+            for t in st.get("tickets", [])
+            if t.get("id") and not is_terminal_ticket_status(t.get("status"))
+        }
+        src_view_url = str(payload.get("source_view_url") or "").strip()
+        is_full_snap = bool(payload.get("full_list_snapshot", False))
+        seen_in_snapshot: set[str] = set()
+        pruned_cnt = 0
+
         for raw in payload["tickets"]:
             tid = str(raw.get("id") or "").strip()
             if not tid:
                 continue
-            if not is_in_zone(raw, zone_cfg):
+            raw_status = str(raw.get("status") or "Open")
+            if is_terminal_ticket_status(raw_status):
+                if tid in by_id:
+                    by_id.pop(tid, None)
+                    pruned_cnt += 1
+                continue
+            seen_in_snapshot.add(tid)
+            if not is_in_zone(raw, zone_cfg) and tid not in by_id:
                 continue
             prev_t = by_id.get(tid) or {}
-            site = raw.get("site") or match_site(f"{raw.get('subject', '')} {raw.get('snippet', '')}", zone_cfg)
-            scored = score_ticket_impact(raw, zone_cfg, summer_mode=summer_mode)
+            merged_notes = str(raw.get("internal_notes") or prev_t.get("internal_notes") or "")[:1200]
+            merged_snip = str(raw.get("snippet") or prev_t.get("snippet") or "")[:500]
+            raw_for_score = {**prev_t, **raw, "snippet": merged_snip, "internal_notes": merged_notes}
+            site = raw.get("site") or prev_t.get("site") or match_site(
+                f"{raw_for_score.get('subject', '')} {merged_snip} {merged_notes}",
+                zone_cfg,
+            )
+            scored = score_ticket_impact(raw_for_score, zone_cfg, summer_mode=summer_mode)
             by_id[tid] = {
                 "id": tid,
-                "url": str(raw.get("url") or ""),
-                "subject": str(raw.get("subject") or f"Ticket #{tid}"),
-                "snippet": str(raw.get("snippet") or "")[:500],
+                "url": str(raw.get("url") or prev_t.get("url") or ""),
+                "subject": str(raw.get("subject") or prev_t.get("subject") or f"Ticket #{tid}"),
+                "snippet": merged_snip,
+                "internal_notes": merged_notes,
                 "site": site,
-                "room": str(raw.get("room") or ""),
-                "group": str(raw.get("group") or zone_cfg.get("zone_name", "Field Zone")),
-                "assignee": str(raw.get("assignee") or "Unassigned"),
-                "assigned_to_me": is_assigned_to_me(raw, zone_cfg),
-                "status": str(raw.get("status") or "Open"),
-                "priority": str(raw.get("priority") or "Medium"),
-                "days_waiting": int(raw.get("days_waiting") or 0),
+                "room": str(raw.get("room") or prev_t.get("room") or ""),
+                "group": str(raw.get("group") or prev_t.get("group") or zone_cfg.get("zone_name", "Field Zone")),
+                "assignee": str(raw.get("assignee") or prev_t.get("assignee") or "Unassigned"),
+                "assigned_to_me": is_assigned_to_me(raw_for_score, zone_cfg),
+                "status": raw_status,
+                "priority": str(raw.get("priority") or prev_t.get("priority") or "Medium"),
+                "days_waiting": int(raw.get("days_waiting") if raw.get("days_waiting") is not None else (prev_t.get("days_waiting") or 0)),
+                "source_view_url": src_view_url or str(prev_t.get("source_view_url") or ""),
                 **scored,
                 "first_seen_at": prev_t.get("first_seen_at") or now_iso,
                 "seen_at": now_iso,
             }
             counts["tickets"] += 1
+
+        if is_full_snap and src_view_url:
+            for existing_id in list(by_id.keys()):
+                if existing_id not in seen_in_snapshot and by_id[existing_id].get("source_view_url") == src_view_url:
+                    by_id.pop(existing_id, None)
+                    pruned_cnt += 1
+        counts["tickets_pruned"] = pruned_cnt
         st["tickets"] = list(by_id.values())
 
     if "comms_tasks" in payload and isinstance(payload["comms_tasks"], list):
@@ -785,8 +840,15 @@ def build_morning_brief(
         first_stop = planning_space
         decision_reason = "Active service outage alert — triage from planning space / monitor status first."
     elif open_sites:
+        corridor_chk = ((plan.get("phase_d") or {}).get("corridor_morning_check") or {})
+        corridor_lead = str(corridor_chk.get("recommended_corridor_start") or "").strip()
+        corridor_tier_lbl = str(corridor_chk.get("recommended_tier_label") or "").strip()
         non_dep = [t for c in open_sites for t in c.get("tickets", []) if not t.get("checked") and not t.get("deprioritized")]
-        if non_dep:
+        if corridor_lead and non_dep:
+            first_stop = corridor_lead
+            lead_card = next((c for c in open_sites if c["site"] == corridor_lead), open_sites[0])
+            decision_reason = f"Outward Commute Corridor ({corridor_tier_lbl}): grab {corridor_lead} ({lead_card['open_count']} open) on your morning route outward."
+        elif non_dep:
             decision_reason = f"No urgent P0/P1 alarms — start at {planning_space}, then head to {open_sites[0]['site']} ({open_sites[0]['open_count']} open)."
         else:
             decision_reason = f"Only batch/deprioritized Chromebook repairs open — start at {planning_space}."
@@ -891,7 +953,11 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
     ticket_subj_map: dict[str, str] = {}
     cb_deprio_cnt = 0
 
+    closed_pruned_live = 0
     for t in st.get("tickets", []):
+        if is_terminal_ticket_status(t.get("status")):
+            closed_pruned_live += 1
+            continue
         tid = str(t.get("id"))
         tid_norm = tid.lstrip("#").lstrip("0") or tid
         ticket_id_set.add(tid_norm)
@@ -1063,6 +1129,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             "outlook_noise_filtered": outlook_noise_filtered,
             "teams_filtered": teams_filtered,
             "chromebook_deprioritized": cb_deprio_cnt,
+            "closed_tickets_pruned": closed_pruned_live,
             "local_override_present": local_override_path(profile_dir).exists(),
         },
         "outage_alerts": st.get("outage_alerts", []),

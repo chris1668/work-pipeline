@@ -159,7 +159,38 @@ function extractPageSnapshot(tabKind) {
         priority
       });
     }
-    return { needs_login: false, url, tickets };
+
+    // Single-ticket detail view fallback: capture conversation & internal notes (e.g. SDS delivery staging)
+    const detailIdMatch = url.match(/\/tickets\/(\d+)/i);
+    if (tickets.length === 0 && detailIdMatch) {
+      const tid = detailIdMatch[1];
+      const subjEl = document.querySelector("h1, [data-test-id*='subject'], .ticket-subject");
+      const noteNodes = Array.from(document.querySelectorAll(
+        ".conversation-item, .note-body, .private-note, [data-test-id*='note'], [data-test-id*='conversation'], article"
+      ));
+      const notesText = (noteNodes.length
+        ? noteNodes.slice(-8).map((n) => (n.innerText || "").replace(/\s+/g, " ").trim()).join(" | ")
+        : bodyText.slice(0, 1800)
+      ).slice(0, 1200);
+      const statusMatch = bodyText.match(/\bStatus\s*[:\n]\s*(Open|Pending|Waiting[^\n]{0,25}|In Progress|Resolved|Closed|Cancelled|Completed)\b/i);
+      tickets.push({
+        id: tid,
+        url,
+        subject: ((subjEl && subjEl.innerText) || title || `Ticket #${tid}`).replace(/\s+/g, " ").trim().slice(0, 160),
+        snippet: notesText.slice(0, 500),
+        internal_notes: notesText,
+        status: statusMatch ? statusMatch[1].trim() : "Open"
+      });
+      return { needs_login: false, url, full_list_snapshot: false, tickets };
+    }
+
+    return {
+      needs_login: false,
+      url,
+      source_view_url: url.split("?")[0],
+      full_list_snapshot: rows.length >= 2 && tickets.length >= 1,
+      tickets
+    };
   }
 
   if (tabKind === "freshservice_status") {
