@@ -1,7 +1,38 @@
 import argparse
+import ctypes
 import json
+import os
 import pathlib
+import subprocess
 import sys
+
+# Guard headless pythonw.exe streams and suppress stray Windows console popups on piped subprocess calls.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+if os.name == "nt":
+    _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    _orig_popen_init = subprocess.Popen.__init__
+
+    def _has_console() -> bool:
+        if pathlib.Path(sys.executable).name.lower() == "pythonw.exe":
+            return False
+        try:
+            return bool(ctypes.windll.kernel32.GetConsoleCP() != 0)
+        except Exception:
+            return False
+
+    def _headless_popen_init(self, args, *pos, **kw):
+        flags = int(kw.get("creationflags", 0) or 0)
+        if flags == 0:
+            redirected = (kw.get("stdout") is not None) and (kw.get("stderr") is not None)
+            if redirected or not _has_console():
+                kw["creationflags"] = _CREATE_NO_WINDOW
+        _orig_popen_init(self, args, *pos, **kw)
+
+    subprocess.Popen.__init__ = _headless_popen_init
 
 ROOT = pathlib.Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:

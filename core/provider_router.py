@@ -127,6 +127,7 @@ def generate_gemini_agy(user_prompt: str) -> str:
         encoding="utf-8",
         errors="replace",
         timeout=240,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if proc.returncode != 0:
         raise RuntimeError(f"agy failed ({proc.returncode}): {proc.stderr.strip()[:400]}")
