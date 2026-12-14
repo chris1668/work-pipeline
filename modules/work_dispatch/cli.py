@@ -91,6 +91,15 @@ def _run_local_override_gui(profile_dir: pathlib.Path) -> None:
 
 
 def _run_selftest(profile_dir: pathlib.Path) -> None:
+    prev_dt = pd._SELFTEST_NOW_DT
+    pd._SELFTEST_NOW_DT = datetime.datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
+    try:
+        _run_selftest_body(profile_dir)
+    finally:
+        pd._SELFTEST_NOW_DT = prev_dt
+
+
+def _run_selftest_body(profile_dir: pathlib.Path) -> None:
     with tempfile.TemporaryDirectory() as td:
         tmp_prof = pathlib.Path(td)
         (tmp_prof / "privacy_policy.json").write_text(
@@ -501,6 +510,41 @@ def _run_selftest(profile_dir: pathlib.Path) -> None:
             pd.apply_route_override(prof_c, {"action": "dismiss_directive_start", "site": "Extension School"})
             plan_dis = eng.build_daily_plan(prof_c, safe_screen=False)
             assert plan_dis["phase_d"]["start_anchor"] is None, "Dismissed group directive should clear start_anchor!"
+
+            # HOT-20261214-002 regression: teammate "Morning team, I'm starting at ..." + unattributed adhoc summary
+            # must populate Teammate Site Coverage ONLY, while self-authored fuzzy corridor phrase wins cleanly!
+            eng.ingest_payload(prof_c, {
+                "tab_id": "comms_noise",
+                "comms_tasks": [
+                    {"id": "teams-adhoc-leak", "source": "teams:Zone A Field Chat", "channel_name": "Zone A Field Chat", "author": "", "title": "Starting at Central Tech Hub for morning check", "snippet": ""},
+                ],
+            })
+            eng.ingest_payload(prof_c, {
+                "tab_id": "teams_web",
+                "teams_thread": {
+                    "chat_title": "Zone A Field Chat",
+                    "messages": [
+                        {"author": "Jordan Field", "time": "7:05 AM", "text": "Morning team, I'm starting at Central Tech Hub today"},
+                    ],
+                },
+            })
+            plan_tm = eng.build_daily_plan(prof_c, safe_screen=False)
+            assert plan_tm["phase_d"]["start_anchor"] is None, f"Teammate greeting / authorless task hijacked start_anchor: {plan_tm['phase_d']['start_anchor']}"
+            assert any(tc["site"] == "Central Tech Hub" for tc in plan_tm["phase_d"]["teammate_site_coverage"]), plan_tm["phase_d"]["teammate_site_coverage"]
+
+            eng.ingest_payload(prof_c, {
+                "tab_id": "teams_web",
+                "teams_thread": {
+                    "chat_title": "Zone A Field Chat",
+                    "messages": [
+                        {"author": "Jordan Field", "time": "7:05 AM", "text": "Morning team, I'm starting at Central Tech Hub today"},
+                        {"author": "Alex Tech", "time": "7:08 AM", "text": "i was sstarting somehwere between Gateway One, Extension or another school"},
+                    ],
+                },
+            })
+            plan_self = eng.build_daily_plan(prof_c, safe_screen=False)
+            sa_self = plan_self["phase_d"]["start_anchor"]
+            assert sa_self and sa_self["intent"] == "self_authored" and sa_self["site"] == "Gateway One School", f"Fuzzy self-authored corridor failed: {sa_self}"
 
             # 10. Phase E (Approved Option A): Adaptive Temporal Field Copilot, Move-vs-Stay Planner & Persistent commitments_ledger.json
             cmt_add = cmt.manage_commitment(prof_c, {

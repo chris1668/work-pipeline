@@ -415,6 +415,7 @@ def _fallback_teams_tasks(thread: dict[str, Any], zone_cfg: dict[str, Any]) -> l
             out.append({
                 "id": f"teams-adhoc-{slug}",
                 "source": f"teams:{chat_title[:24]}",
+                "author": str(m.get("author") or "").strip(),
                 "title": txt[:110],
                 "snippet": f"{note} | {txt[:220]}".strip(" |"),
                 "url": links[0]["href"] if links else str(thread.get("url") or ""),
@@ -600,6 +601,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             by_id[cid] = {
                 "id": cid,
                 "source": src_kind,
+                "author": str(raw.get("author") or "").strip(),
                 "title": title_txt,
                 "snippet": snip_txt,
                 "url": url_txt,
