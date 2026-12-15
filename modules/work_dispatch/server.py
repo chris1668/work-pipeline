@@ -23,6 +23,14 @@ from modules.work_dispatch import commitments as cmt
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
 
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+    '<rect x="4" y="4" width="112" height="112" rx="24" fill="#0d1117" stroke="#30363d" stroke-width="3"/>'
+    '<path d="M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z" fill="none" stroke="#58a6ff" stroke-width="6"/>'
+    '<circle cx="60" cy="52" r="11" fill="#3fb950"/>'
+    '</svg>'
+)
+
 
 def get_or_create_token(profile_dir: pathlib.Path) -> str:
     tok_file = eng.dispatch_dir(profile_dir) / ".dispatch_token"
@@ -41,6 +49,8 @@ DASHBOARD_HTML = r'''<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Work Dispatch — Field Hub</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E">
+<link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
 :root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
 *{box-sizing:border-box}
@@ -474,6 +484,15 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
             route = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
 
+            if route in ("/favicon.ico", "/favicon.svg"):
+                raw = FAVICON_SVG.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if route == "/":
                 raw = kbu.inject_unified_nav(pdu.inject_phase_d_dashboard(DASHBOARD_HTML), active="dispatch").encode("utf-8")
                 self.send_response(200)

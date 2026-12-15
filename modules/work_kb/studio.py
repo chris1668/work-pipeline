@@ -189,6 +189,7 @@ def get_article_detail(profile_dir: pathlib.Path, slug: str) -> dict[str, Any]:
 
     preview_html = (
         "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+        "<link rel='icon' type='image/svg+xml' href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E\">"
         "<style>body{font-family:'Segoe UI',Arial,sans-serif;line-height:1.6;color:#1f2937;background:#ffffff;padding:22px;max-width:860px;margin:0 auto}"
         "img{max-width:100%;height:auto;border:1px solid #d1d5db;border-radius:8px;margin:8px 0}"
         "figure{margin:16px 0;padding:10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px}"

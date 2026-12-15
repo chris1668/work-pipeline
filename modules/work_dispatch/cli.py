@@ -12,6 +12,7 @@ import tempfile
 from core import knowledge_mirror as km
 from modules.work_dispatch import engine as eng
 from modules.work_dispatch import phase_c as pc
+from modules.work_dispatch import phase_c_ui as pcu
 from modules.work_dispatch import phase_d as pd
 from modules.work_dispatch import commitments as cmt
 from modules.work_dispatch import server as srv
@@ -570,6 +571,8 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
             assert plan_post_wipe["phase_d"]["commitments"]["open_count"] == 1, "commitments_ledger.json must survive nightly daily_state wipe!"
             cmt.manage_commitment(prof_c, {"action": "done", "id": cmt_add["item"]["id"]})
             assert cmt.load_ledger(prof_c)["items"][0]["status"] == "done"
+            assert 'rel="icon"' in srv.DASHBOARD_HTML and "<svg" in srv.FAVICON_SVG, "Work Dispatch favicon missing!"
+            assert 'rel="icon"' in pcu.INSIGHTS_HTML and 'rel="icon"' in kbu.KB_STUDIO_HTML, "Insights/KB Studio favicon missing!"
 
     print("[SELFTEST PASS] Phase A-E Carbon Field Copilot OK: 5-Intent Start, 3-Tier Corridor, SDS Planner, Adaptive Temporal UI, Move-vs-Stay & Commitments Ledger.")
 
