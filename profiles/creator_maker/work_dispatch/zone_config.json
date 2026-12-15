@@ -1,0 +1,128 @@
+{
+  "zone_name": "Creator Studio",
+  "freshservice_group_matches": [
+    "Creator Studio"
+  ],
+  "assigned_tech_names": [
+    "Alex Creator"
+  ],
+  "teammates": [],
+  "stale_waiting_days": 3,
+  "auto_wipe_hour_local": 19,
+  "dashboard_url": "http://127.0.0.1:8788",
+  "sites": {
+    "Primary Edit Suite": {
+      "address": "100 Example Studio Way, Example City, OR",
+      "notes": "Main GPU workstation, dual-monitor capture desk, and audio booth."
+    },
+    "Maker & 3D Print Bench": {
+      "address": "100 Example Studio Way, Example City, OR",
+      "notes": "CAD workstation, 3D printer enclosure, and hardware assembly bench."
+    }
+  },
+  "gear_rules": {},
+  "watched_tabs": {},
+  "priority_sites": [
+    "Primary Edit Suite"
+  ],
+  "chromebook_stale_days": 5,
+  "chromebook_deprioritize_enabled": false,
+  "outlook_dedupe_enabled": true,
+  "summer_project_mode": false,
+  "teams_filter": {
+    "enabled": true,
+    "allow_dms": true,
+    "allow_pinned": true,
+    "allowed_channels": [
+      "production",
+      "general",
+      "creator studio",
+      "maker"
+    ],
+    "summer_project_channels": [
+      "launch",
+      "campaign",
+      "series"
+    ],
+    "muted_channels": [
+      "watercooler",
+      "random",
+      "social"
+    ]
+  },
+  "morning_brief": {
+    "workday_start_time": "08:00",
+    "default_commute_minutes": 0,
+    "planning_space_label": "Primary Edit Suite"
+  },
+  "commute_corridor": {
+    "enabled": false,
+    "tier_1_gateways": [
+      "Primary Edit Suite"
+    ],
+    "tier_1b_extensions": [],
+    "tier_2_feeders": [
+      "Maker & 3D Print Bench"
+    ],
+    "tier_3_hub_sites": []
+  },
+  "delivery_logistics": {
+    "enabled": false,
+    "pickup_hub_site": "Maker & 3D Print Bench",
+    "zone_tags": [
+      "#studio"
+    ],
+    "delivery_tags": [
+      "#handoff"
+    ],
+    "staging_keywords": [
+      "ready for publish",
+      "staged for handoff"
+    ]
+  },
+  "metrics": {
+    "peer_group_label": "Studio Peer",
+    "zone_team_label": "Creator Studio",
+    "zone_teammates": [],
+    "peer_group_matches": [
+      "creator",
+      "studio",
+      "maker"
+    ],
+    "impact_weights": {
+      "P0": 4.0,
+      "P1": 3.0,
+      "P2": 1.5,
+      "P3": 0.75,
+      "chromebook_batch": 0.75
+    }
+  },
+  "geofence": {
+    "default_radius_m": 250
+  },
+  "routing": {
+    "workday_start_time": "08:00",
+    "workday_end_time": "17:00",
+    "lunch_window_start": "12:00",
+    "lunch_window_end": "13:00",
+    "lunch_duration_mins": 60,
+    "break_count": 2,
+    "break_duration_mins": 15,
+    "max_daily_stops": 6,
+    "road_factor": 1.28,
+    "avg_speed_mph": 26.0,
+    "parking_buffer_mins": 4,
+    "corridor_radius_miles": 3.0,
+    "default_stay_mins": 20,
+    "max_stay_mins": 90,
+    "meetup_default_mins": 30,
+    "tight_buffer_mins": 10,
+    "tier_minutes": {
+      "P0": 28,
+      "P1": 18,
+      "P2": 12,
+      "P3": 7,
+      "deprioritized": 5
+    }
+  }
+}

@@ -1,0 +1,398 @@
+{
+  "schema_version": 1,
+  "profile_id": "creator_maker",
+  "title": "Digital Creator & Maker Workstation Profile & Tooling Catalog",
+  "description": "Zero-daemon modular creator & 3D maker workstation tooling catalog with off-C: D:\\Creator-Assets storage isolation, TagSpaces .ts/*.json sidecar tagging, and privacy-audited downstream AI pipeline handoffs.",
+  "idle_daemon_ram_mb": 0,
+  "default_storage_root": "D:\\Creator-Assets",
+  "protect_system_drive": true,
+  "winget_silent_flags": [
+    "--silent",
+    "--disable-interactivity",
+    "--accept-package-agreements",
+    "--accept-source-agreements"
+  ],
+  "storage_directories": {
+    "01_Inbox_Captures": {
+      "role": "Unprocessed camera drops, OBS recordings, voiceovers, and incoming imports awaiting sidecar tagging.",
+      "subdirs": [
+        "obs",
+        "audio",
+        "imports"
+      ]
+    },
+    "02_Active_Projects": {
+      "role": "Self-contained per-project folders holding raw clips, edit timelines, scripts, and exports.",
+      "subdirs": []
+    },
+    "03_Asset_Library": {
+      "role": "Reusable sidecar-tagged B-roll, vector graphics, 3D STL/CAD parts, audio SFX, and templates.",
+      "subdirs": [
+        "video_broll",
+        "graphics_svg",
+        "3d_models_stl",
+        "audio_sfx",
+        "templates"
+      ]
+    },
+    "04_Ready_Downstream": {
+      "role": "Privacy-audited final assets and pipeline_queue.json packets ready for downstream AI publishing and KB compilation.",
+      "subdirs": [
+        "youtube_video",
+        "short_clip",
+        "kb_article",
+        "marketing_kit",
+        "maker_release"
+      ]
+    },
+    "90_Scratch_Cache": {
+      "role": "Off-C: ephemeral video proxies, render caches, and local SQLite sidecar/indexer caches.",
+      "subdirs": [
+        "ffmpeg_proxies",
+        "kdenlive",
+        "resolve",
+        "blender",
+        "krita",
+        "audacity",
+        "digikam_db"
+      ]
+    },
+    "99_Archive": {
+      "role": "Cold completed bundles ready for NAS or Wave 5 server DAM import.",
+      "subdirs": []
+    }
+  },
+  "bundles": {
+    "video_broadcast": {
+      "title": "Video Capture, Nonlinear Editing & Transcoding",
+      "tools": [
+        {
+          "id": "OBSProject.OBSStudio",
+          "name": "OBS Studio",
+          "role": "Hardware-accelerated screen capture, multi-track audio recording, and virtual camera scenes.",
+          "license": "GPL-2.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": true,
+          "scratch_subdir": "01_Inbox_Captures/obs",
+          "handled_extensions": [
+            ".mkv",
+            ".mp4"
+          ],
+          "replaces_commercial": "Loom Business / Camtasia Recorder",
+          "optional": false
+        },
+        {
+          "id": "KDE.Kdenlive",
+          "name": "Kdenlive",
+          "role": "Open-source multi-track nonlinear video editor with proxy clip support on D:\\.",
+          "license": "GPL-3.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": true,
+          "scratch_subdir": "90_Scratch_Cache/kdenlive",
+          "handled_extensions": [
+            ".kdenlive",
+            ".mp4",
+            ".mkv",
+            ".mov"
+          ],
+          "replaces_commercial": "Adobe Premiere Pro / CapCut Pro",
+          "optional": false
+        },
+        {
+          "id": "Gyan.FFmpeg",
+          "name": "FFmpeg",
+          "role": "Deterministic headless transcoding, loudness normalization, proxy generation, and frame extraction.",
+          "license": "LGPL/GPL",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": true,
+          "scratch_subdir": "90_Scratch_Cache/ffmpeg_proxies",
+          "handled_extensions": [
+            ".mp4",
+            ".mkv",
+            ".mov",
+            ".webm",
+            ".wav",
+            ".flac"
+          ],
+          "replaces_commercial": "Cloud Media Encoders",
+          "optional": false
+        },
+        {
+          "id": "BlackmagicDesign.DaVinciResolve",
+          "name": "DaVinci Resolve",
+          "role": "Optional studio-grade color grading and finishing suite (GPU workstation tier).",
+          "license": "Freeware (Commercial Optional)",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": true,
+          "scratch_subdir": "90_Scratch_Cache/resolve",
+          "handled_extensions": [
+            ".drp",
+            ".mov",
+            ".mp4"
+          ],
+          "replaces_commercial": "Adobe Premiere Pro / Final Cut Pro",
+          "optional": true
+        }
+      ]
+    },
+    "graphics_design": {
+      "title": "Digital Illustration, Thumbnails & Vector Graphics",
+      "tools": [
+        {
+          "id": "KDE.Krita",
+          "name": "Krita",
+          "role": "Digital painting, thumbnail compositing, and raster texture editing.",
+          "license": "GPL-3.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": true,
+          "scratch_subdir": "90_Scratch_Cache/krita",
+          "handled_extensions": [
+            ".kra",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp"
+          ],
+          "replaces_commercial": "Adobe Photoshop",
+          "optional": false
+        },
+        {
+          "id": "Inkscape.Inkscape",
+          "name": "Inkscape",
+          "role": "Scalable SVG vector logos, wiring diagrams, laser-cut profiles, and clean UI callouts.",
+          "license": "GPL-2.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "03_Asset_Library/graphics_svg",
+          "handled_extensions": [
+            ".svg",
+            ".pdf",
+            ".eps"
+          ],
+          "replaces_commercial": "Adobe Illustrator",
+          "optional": false
+        }
+      ]
+    },
+    "maker_3d_cad": {
+      "title": "3D Modeling, Parametric CAD & Print Slicing",
+      "tools": [
+        {
+          "id": "BlenderFoundation.Blender",
+          "name": "Blender",
+          "role": "3D modeling, product/motion rendering, mesh cleanup, and kinetic animation.",
+          "license": "GPL-3.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": true,
+          "scratch_subdir": "90_Scratch_Cache/blender",
+          "handled_extensions": [
+            ".blend",
+            ".obj",
+            ".fbx",
+            ".glb"
+          ],
+          "replaces_commercial": "Cinema 4D / Maya Indie",
+          "optional": false
+        },
+        {
+          "id": "FreeCAD.FreeCAD",
+          "name": "FreeCAD",
+          "role": "Parametric mechanical CAD for enclosures, brackets, and functional shop hardware.",
+          "license": "LGPL-2.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "03_Asset_Library/3d_models_stl",
+          "handled_extensions": [
+            ".fcstd",
+            ".step",
+            ".stp",
+            ".stl"
+          ],
+          "replaces_commercial": "Fusion 360 / SolidWorks Maker",
+          "optional": false
+        },
+        {
+          "id": "OpenSCAD.OpenSCAD",
+          "name": "OpenSCAD",
+          "role": "Scriptable code-driven parametric CAD ideal for version-controlled Git models and AI synthesis.",
+          "license": "GPL-2.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "03_Asset_Library/3d_models_stl",
+          "handled_extensions": [
+            ".scad",
+            ".stl",
+            ".3mf"
+          ],
+          "replaces_commercial": "Proprietary Parametric CAD Add-ons",
+          "optional": false
+        },
+        {
+          "id": "Prusa3D.PrusaSlicer",
+          "name": "PrusaSlicer",
+          "role": "3D print slicing, filament profile management, and multi-plate G-code export.",
+          "license": "AGPL-3.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "03_Asset_Library/3d_models_stl",
+          "handled_extensions": [
+            ".3mf",
+            ".stl",
+            ".gcode"
+          ],
+          "replaces_commercial": "Closed Slicer Suites",
+          "optional": false
+        }
+      ]
+    },
+    "audio_production": {
+      "title": "Voiceover Cleanup, Mastering & MIDI/SFX Prep",
+      "tools": [
+        {
+          "id": "Audacity.Audacity",
+          "name": "Audacity",
+          "role": "Noise reduction, voiceover cleanup, and multi-track SFX/podcast mastering.",
+          "license": "GPL-2.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "90_Scratch_Cache/audacity",
+          "handled_extensions": [
+            ".aup3",
+            ".wav",
+            ".flac",
+            ".mp3",
+            ".ogg"
+          ],
+          "replaces_commercial": "Adobe Audition",
+          "optional": false
+        }
+      ]
+    },
+    "asset_dam_knowledge": {
+      "title": "Zero-Daemon Local Sidecar DAM & Knowledge Notes",
+      "tools": [
+        {
+          "id": "TagSpaces.TagSpaces",
+          "name": "TagSpaces",
+          "role": "Offline file organizer using portable .ts/<filename>.json sidecars and filename [tag] metadata (0 MB idle daemon).",
+          "license": "AGPL-3.0 (Free Core)",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "03_Asset_Library",
+          "handled_extensions": [
+            ".json",
+            ".mp4",
+            ".png",
+            ".svg",
+            ".stl",
+            ".md"
+          ],
+          "replaces_commercial": "Eagle / Adobe Bridge / Cloud DAM",
+          "optional": false
+        },
+        {
+          "id": "Obsidian.Obsidian",
+          "name": "Obsidian",
+          "role": "Local Markdown vault for video scripts, shot lists, hardware BOM notes, and KB outlines.",
+          "license": "Free Personal / Local Files",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "02_Active_Projects",
+          "handled_extensions": [
+            ".md",
+            ".txt"
+          ],
+          "replaces_commercial": "Notion Plus / Evernote",
+          "optional": false
+        },
+        {
+          "id": "KDE.digiKam",
+          "name": "digiKam",
+          "role": "Optional SQLite photo/video XMP cataloger on D:\\ for heavy multi-thousand-asset libraries (0 MB idle daemon).",
+          "license": "GPL-2.0",
+          "idle_ram_mb": 0,
+          "gpu_accelerated": false,
+          "scratch_subdir": "90_Scratch_Cache/digikam_db",
+          "handled_extensions": [
+            ".jpg",
+            ".png",
+            ".mp4",
+            ".mov",
+            ".xmp"
+          ],
+          "replaces_commercial": "Adobe Lightroom Catalog",
+          "optional": true
+        }
+      ]
+    }
+  },
+  "purpose_workflows": {
+    "youtube": {
+      "label": "YouTube Long-Form & Short Clips",
+      "downstream_dir": "04_Ready_Downstream/youtube_video",
+      "expected_kinds": [
+        "video",
+        "image",
+        "audio",
+        "document"
+      ],
+      "ai_tasks": [
+        "draft_video_script_and_chapters",
+        "ffmpeg_loudness_and_thumbnail_recipe",
+        "publish_title_description_and_tags"
+      ]
+    },
+    "kb": {
+      "label": "Accessible Knowledge Base & Tutorial Article",
+      "downstream_dir": "04_Ready_Downstream/kb_article",
+      "expected_kinds": [
+        "document",
+        "image",
+        "vector"
+      ],
+      "ai_tasks": [
+        "compile_wcag_kb_tutorial",
+        "verify_alt_text_and_privacy_gate"
+      ]
+    },
+    "marketing": {
+      "label": "Marketing Kit & Launch Social Cuts",
+      "downstream_dir": "04_Ready_Downstream/marketing_kit",
+      "expected_kinds": [
+        "video",
+        "image",
+        "vector",
+        "document"
+      ],
+      "ai_tasks": [
+        "generate_marketing_copy_and_social_cuts",
+        "render_short_clip_aspect_variants"
+      ]
+    },
+    "maker": {
+      "label": "3D Print / CAD Hardware Release",
+      "downstream_dir": "04_Ready_Downstream/maker_release",
+      "expected_kinds": [
+        "model_3d",
+        "image",
+        "document"
+      ],
+      "ai_tasks": [
+        "compile_maker_bom_and_print_profile",
+        "publish_stl_readme_and_license"
+      ]
+    },
+    "broll": {
+      "label": "Reusable B-Roll & Stock Library",
+      "downstream_dir": "03_Asset_Library/video_broll",
+      "expected_kinds": [
+        "video",
+        "audio",
+        "image"
+      ],
+      "ai_tasks": [
+        "index_broll_clip_durations_and_tags"
+      ]
+    }
+  }
+}

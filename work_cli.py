@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
 
 from modules.work_kb.cli import register_subparser as register_work_kb
 from modules.work_dispatch.cli import register_subparser as register_work_dispatch
+from modules.creator_maker.cli import register_subparser as register_creator_maker
 
 
 def get_active_profile() -> tuple[str, pathlib.Path]:
@@ -76,6 +77,10 @@ def main():
     wd_p = sub.add_parser("dispatch", aliases=["wd"], help="Work Dispatch (field routes, comms triage & local KB mirror)")
     register_work_dispatch(wd_p)
 
+    # Module 3: Creator & Maker Studio (`work creator ...` or `work cm ...`)
+    cm_p = sub.add_parser("creator", aliases=["cm"], help="Creator & Maker (tooling catalog, off-C: workspace, sidecar tagging & downstream handoff)")
+    register_creator_maker(cm_p)
+
     # Employer Profile Manager (`work profile ...`)
     prf = sub.add_parser("profile", help="List or switch employer/role profiles")
     prf.add_argument("action", choices=["list", "switch"])
@@ -89,6 +94,9 @@ def main():
     elif args.module in {"dispatch", "wd"}:
         prof_name, prof_dir = get_active_profile()
         args.wd_func(args, prof_name, prof_dir)
+    elif args.module in {"creator", "cm"}:
+        prof_name, prof_dir = get_active_profile()
+        args.cm_func(args, prof_name, prof_dir)
     else:
         args.func(args)
 

@@ -1,0 +1,35 @@
+{
+  "profile_name": "creator_maker",
+  "sector": "Digital Creator & Maker Studio",
+  "ai_mode": "sanitized_cloud",
+  "allowed_cloud_providers": [
+    "gemini",
+    "copilot"
+  ],
+  "local_ollama": {
+    "url": "http://127.0.0.1:11434/api/chat",
+    "model": "qwen3.5:9b",
+    "num_ctx": 12288,
+    "think": false
+  },
+  "work_kb": {
+    "output_adapter": "freshservice_html",
+    "default_provider": "local"
+  },
+  "tech_stack": [
+    "Windows 11 GPU Workstation",
+    "OBS Studio",
+    "Kdenlive",
+    "FFmpeg",
+    "Blender",
+    "FreeCAD / OpenSCAD",
+    "Krita / Inkscape",
+    "Audacity",
+    "TagSpaces Local Sidecars"
+  ],
+  "audiences": {
+    "internal": "Producer & Maker Studio Pipeline (runbooks, shot lists, BOM specs, edit notes)",
+    "external": "Public Tutorials & Community Guides (plain English, accessible companion articles, print instructions)"
+  },
+  "kb_drive_images_dir": ""
+}

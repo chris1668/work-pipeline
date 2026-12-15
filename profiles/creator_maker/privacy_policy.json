@@ -1,0 +1,23 @@
+{
+  "enforce_zero_pii": true,
+  "allowed_dummy_domains": [
+    "example.org",
+    "example.com",
+    "demo.local"
+  ],
+  "allowed_public_emails": [],
+  "org_blocklist": [
+    "REPLACE_WITH_STUDIO_CLIENT"
+  ],
+  "placeholder_map": {
+    "REPLACE_WITH_CLIENT_DOMAIN.COM": "[CLIENT_DOMAIN]"
+  },
+  "internal_only_terms": [
+    "local admin",
+    "recovery key",
+    "stream key",
+    "sponsor rate",
+    "unlisted draft",
+    "raw client footage"
+  ]
+}

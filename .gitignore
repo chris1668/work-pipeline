@@ -1,9 +1,14 @@
 # Employer cartridges (keep public repo 100% generic)
 profiles/*
 !profiles/_example_org/
+!profiles/creator_maker/
 active_profile.json
 
 # Runtime state, logs, caches & secrets
+profiles/*/outputs/
+profiles/*/ideas_backlog.json
+creator_ledger.json
+asset_index.json
 logs/
 *.log
 *.bak*
