@@ -460,7 +460,7 @@ def extract_teams_tasks_local(profile_dir: pathlib.Path, thread: dict[str, Any],
     if not msgs and not fb:
         return []
 
-    my_names = ", ".join(zone_cfg.get("assigned_tech_names", ["Christopher Smith", "Chris"]))
+    my_names = ", ".join(zone_cfg.get("assigned_tech_names", ["Alex Tech"]))
     lines = []
     all_links: list[dict[str, str]] = []
     for m in msgs[-25:]:

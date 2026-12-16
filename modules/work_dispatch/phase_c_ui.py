@@ -33,12 +33,14 @@ main{padding:14px 16px 44px;max-width:1400px;width:100%;margin:0 auto}
 .tab-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 .pane{display:none}.pane.active{display:block}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0;overflow-x:auto}
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}
 .kpi .val{font-size:1.45rem;font-weight:800;color:#79c0ff}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media(max-width:960px){.split{grid-template-columns:minmax(0,1fr)}}
-table{width:100%;border-collapse:collapse;font-size:0.84rem;display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.table-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:0.84rem}
+@media(max-width:720px){table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}
 th,td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left}
 th{color:var(--muted);font-weight:600;white-space:nowrap}
 .bar-wrap{background:#0b0f16;border:1px solid var(--border);border-radius:6px;height:11px;overflow:hidden;min-width:96px;display:flex}
@@ -53,7 +55,7 @@ th{color:var(--muted);font-weight:600;white-space:nowrap}
 .badge.info{background:rgba(88,166,255,.16);color:#79c0ff;border:1px solid var(--accent)}
 .badge.warn{background:rgba(210,153,34,.2);color:#e3b341;border:1px solid var(--warn)}
 .badge.hot{background:rgba(248,81,73,.18);color:#ff7b72;border:1px solid var(--bad)}
-input[type=text],input[type=date],select,textarea{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:0.84rem}
+input[type=text],input[type=date],select,textarea{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:0.84rem;max-width:100%}
 textarea{width:100%;font-family:Consolas,monospace}
 .goal-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px}
 pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:0.82rem;overflow:auto}

@@ -996,11 +996,29 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
             pass
 
     # Privacy guard: ignore unknown/home locations completely (never persist raw GPS coords)
-    now_iso = datetime.datetime.now().isoformat(timespec="seconds")
-    today_iso = datetime.date.today().isoformat()
+    now_dt = _pd._SELFTEST_NOW_DT or datetime.datetime.now()
+    now_iso = now_dt.isoformat(timespec="seconds")
+    today_iso = now_dt.date().isoformat()
+    dl_cfg = zone_cfg.get("delivery_logistics") or {}
+    hub_site_low = str(
+        dl_cfg.get("pickup_hub_site")
+        or (zone_cfg.get("morning_brief") or {}).get("planning_space_label")
+        or ""
+    ).strip().lower()
     log = _load_json(location_log_path(profile_dir), {"date": today_iso, "events": []})
+    prev_eod_hub = log.get("previous_eod_hub_visit") if isinstance(log.get("previous_eod_hub_visit"), dict) else {}
     if log.get("date") != today_iso:
-        log = {"date": today_iso, "events": []}
+        old_date = str(log.get("date") or "")
+        for ev in (log.get("events") or []):
+            if not isinstance(ev, dict):
+                continue
+            ev_site = str(ev.get("site") or "").strip()
+            ev_time = str(ev.get("time") or "")
+            ev_mins = _pd._iso_to_minutes(ev_time)
+            if hub_site_low and ev_site.lower() == hub_site_low and (ev_mins is None or ev_mins >= 14 * 60):
+                prev_eod_hub = {"date": old_date, "site": ev_site}
+                break
+        log = {"date": today_iso, "events": [], "previous_eod_hub_visit": prev_eod_hub}
 
     st = eng.load_state(profile_dir)
     ov = _pd.ensure_route_overrides(st)
@@ -1032,8 +1050,8 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
             })
     elif matched_site:
         st["current_site"] = matched_site
-        # Phase D / Milestone L: auto-record first arrival & live location event (site name + time only, zero GPS)
-        ov["arrivals"].setdefault(matched_site, now_iso)
+        # Phase D / Milestone L: auto-record latest arrival & live location event (site name + time only, zero GPS)
+        ov["arrivals"][matched_site] = now_iso
         if not ov.get("first_arrival_site"):
             ov["first_arrival_site"] = matched_site
         ov["last_location_event"] = {

@@ -112,3 +112,92 @@ def rehydrate(text: str, profile_dir: pathlib.Path) -> str:
         if real_val and not real_val.startswith("REPLACE_WITH_"):
             out = out.replace(token, real_val)
     return out
+
+
+REVERSIBLE_TOKEN_RE = re.compile(
+    r"<(?:PERSON|EMAIL|PHONE|ROOM|ASSET|SITE_GATE|ORG|SECRET)_[0-9A-Za-z_-]+>"
+)
+
+
+def reversible_scrub(text: str, profile_dir: pathlib.Path) -> tuple[str, dict[str, str]]:
+    """Tokenize sensitive entities into typed placeholders (`<EMAIL_01>`, `<PHONE_01>`, `<SITE_GATE_01>`, `<ORG_01>`)
+    backed strictly by an in-memory / local caller session map so zero PII leaves the local machine.
+    """
+    if not text:
+        return "", {}
+    policy = load_policy(profile_dir)
+    vault_map: dict[str, str] = {}
+    rev_lookup: dict[str, str] = {}
+    counters: dict[str, int] = {}
+
+    def _alloc(kind: str, raw_val: str) -> str:
+        norm = raw_val.strip()
+        if not norm:
+            return raw_val
+        if norm in rev_lookup:
+            return rev_lookup[norm]
+        idx = counters.get(kind, 0) + 1
+        counters[kind] = idx
+        tok = f"<{kind}_{idx:02d}>"
+        vault_map[tok] = norm
+        rev_lookup[norm] = tok
+        return tok
+
+    out = text
+    # 1. Org & site dictionary terms from private profile overlay (longest first)
+    zc_path = profile_dir / "work_dispatch" / "zone_config.json"
+    zc = json.loads(zc_path.read_text(encoding="utf-8-sig")) if zc_path.exists() else {}
+    site_terms: list[str] = []
+    for sname, sinfo in (zc.get("sites") or {}).items():
+        if len(str(sname).strip()) >= 3:
+            site_terms.append(str(sname).strip())
+        for al in ((sinfo or {}).get("aliases") or []):
+            if len(str(al).strip()) >= 4:
+                site_terms.append(str(al).strip())
+    for term in sorted(set(site_terms), key=len, reverse=True):
+        out = re.sub(rf"\b{re.escape(term)}\b", lambda m: _alloc("SITE_GATE", m.group(0)), out, flags=re.I)
+
+    person_terms: list[str] = []
+    for key in ("assigned_tech_names", "teammates"):
+        for raw_p in (zc.get(key) or []):
+            pname = str(raw_p).strip()
+            if len(pname) >= 3:
+                person_terms.append(pname)
+    for term in sorted(set(person_terms), key=len, reverse=True):
+        out = re.sub(rf"\b{re.escape(term)}\b", lambda m: _alloc("PERSON", m.group(0)), out, flags=re.I)
+
+    org_terms = [
+        str(t).strip()
+        for t in list(policy.get("org_blocklist") or []) + list((policy.get("placeholder_map") or {}).keys())
+        if len(str(t).strip()) >= 3 and not str(t).startswith("REPLACE_WITH_")
+    ]
+    for term in sorted(set(org_terms), key=len, reverse=True):
+        out = re.sub(rf"\b{re.escape(term)}\b", lambda m: _alloc("ORG", m.group(0)), out, flags=re.I)
+
+    # 2. Structured PII patterns
+    out = EMAIL_RE.sub(lambda m: _alloc("EMAIL", m.group(0)), out)
+    out = PHONE_RE.sub(lambda m: _alloc("PHONE", m.group(0)), out)
+    out = re.sub(
+        r"\b(?:Mr|Mrs|Ms|Mx|Dr|Principal|Coach)\.?\s+[A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?\b",
+        lambda m: _alloc("PERSON", m.group(0)),
+        out,
+    )
+    out = re.sub(
+        r"\b(?:Rm\.?|Room|Portable|Port\.?|Lab)\s*#?\s*[A-Za-z]?\d{1,4}[A-Za-z]?\b",
+        lambda m: _alloc("ROOM", m.group(0)),
+        out,
+        flags=re.I,
+    )
+    return out, vault_map
+
+
+def reversible_rehydrate(text: str, vault_map: dict[str, str], *, fail_closed: bool = True) -> str:
+    """Deterministically restore `<TYPE_NN>` placeholders and fail closed if any unresolved token remains."""
+    out = text or ""
+    for tok in sorted(vault_map.keys(), key=len, reverse=True):
+        out = out.replace(tok, vault_map[tok])
+    if fail_closed:
+        leftover = REVERSIBLE_TOKEN_RE.findall(out)
+        if leftover:
+            raise ValueError(f"Unresolved PII Gatekeeper placeholder token(s): {', '.join(sorted(set(leftover)))}")
+    return out

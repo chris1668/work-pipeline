@@ -384,12 +384,28 @@ def resolve_temporal_phase(
     pending_notes_count: int,
     easy_close_count: int,
     live_teams_location: dict[str, Any] | None = None,
+    move_vs_stay: dict[str, Any] | None = None,
+    completed_or_departed_count: int = 0,
+    next_site: str = "",
 ) -> dict[str, str]:
-    """Resolve the Option A context-shifting Temporal Copilot phase & default view mode."""
+    """Resolve the zero-click Mobility & Temporal Copilot phase across:
+    Morning Pre-Launch -> In-Transit Corridor -> On-Site Building Cockpit -> Between-Stops Move-vs-Stay -> Desk / EOD.
+    """
+    mvs_decision = str((move_vs_stay or {}).get("decision") or "")
+    mvs_badge = str((move_vs_stay or {}).get("badge") or "")
+    mvs_next = str((move_vs_stay or {}).get("next_site") or next_site or "")
+
     if on_site_geofence and current_site:
+        if mvs_decision in ("roll_now", "finish_one_then_roll") and mvs_next:
+            return {
+                "phase": "between_stops_move_vs_stay",
+                "label": f"🧭 MOVE-VS-STAY • {current_site} → {mvs_next}",
+                "recommended_mode": "onsite",
+                "summary": str((move_vs_stay or {}).get("headline") or f"{mvs_badge} — ready to transition toward {mvs_next}."),
+            }
         return {
             "phase": "onsite_execution",
-            "label": f"🏫 ON-SITE COPILOT • {current_site}",
+            "label": f"🏫 ON-SITE COCKPIT • {current_site}",
             "recommended_mode": "onsite",
             "summary": "Geofence active — room execution, site promise recall & Move-vs-Stay advisor engaged.",
         }
@@ -397,16 +413,23 @@ def resolve_temporal_phase(
         lt_site = str(live_teams_location["site"])
         lt_kind = str(live_teams_location.get("mobility_kind") or "")
         if lt_kind == "arrived":
+            if mvs_decision in ("roll_now", "finish_one_then_roll") and mvs_next:
+                return {
+                    "phase": "between_stops_move_vs_stay",
+                    "label": f"🧭 MOVE-VS-STAY • {lt_site} → {mvs_next}",
+                    "recommended_mode": "onsite",
+                    "summary": str((move_vs_stay or {}).get("headline") or f"Transition check from {lt_site} toward {mvs_next}."),
+                }
             return {
                 "phase": "onsite_execution",
-                "label": f"🏫 ON-SITE (TEAMS) • {lt_site}",
+                "label": f"🏫 ON-SITE COCKPIT (TEAMS) • {lt_site}",
                 "recommended_mode": "onsite",
                 "summary": f"Auto-followed your Teams arrival @ {lt_site} — room execution & Move-vs-Stay engaged.",
             }
         if lt_kind == "en_route":
             return {
                 "phase": "in_transit_corridor",
-                "label": f"🚗 EN ROUTE • {lt_site}",
+                "label": f"🚗 IN-TRANSIT CORRIDOR • {lt_site}",
                 "recommended_mode": "vehicle",
                 "summary": f"Auto-followed your Teams transit update toward {lt_site} — next stop & corridor radar ready.",
             }
@@ -417,10 +440,33 @@ def resolve_temporal_phase(
             "recommended_mode": "eod",
             "summary": "Wrap up unlogged room notes, sweep easy-closes, and lock tomorrow's Stop #1.",
         }
-    if now_mins <= workday_start_mins + 75:
+    if completed_or_departed_count > 0 and today_stop_count > 0:
+        tgt = f" → {next_site}" if next_site else ""
         return {
-            "phase": "morning_launch",
-            "label": "🚀 MORNING LAUNCH",
+            "phase": "between_stops_move_vs_stay",
+            "label": f"🧭 BETWEEN-STOPS MOVE-VS-STAY{tgt}",
+            "recommended_mode": "vehicle",
+            "summary": str((move_vs_stay or {}).get("headline") or "Between stops — weighing drive time, corridor urgency & next meetup buffer."),
+        }
+    if now_mins < workday_start_mins - 15 and today_stop_count > 0:
+        return {
+            "phase": "morning_pre_launch",
+            "label": "🚀 MORNING PRE-LAUNCH",
+            "recommended_mode": "vehicle",
+            "summary": "Verify start anchor, outward corridor stops & staged hub/SDS pickups before rolling out.",
+        }
+    if now_mins <= workday_start_mins + 75 and today_stop_count > 0:
+        if now_mins >= workday_start_mins - 5:
+            tgt = f" • {next_site}" if next_site else ""
+            return {
+                "phase": "in_transit_corridor",
+                "label": f"🚗 IN-TRANSIT CORRIDOR{tgt}",
+                "recommended_mode": "vehicle",
+                "summary": "Morning rollout window — outward corridor radar, Stop #1 ETA & staged pickups ready.",
+            }
+        return {
+            "phase": "morning_pre_launch",
+            "label": "🚀 MORNING PRE-LAUNCH",
             "recommended_mode": "vehicle",
             "summary": "Verify start anchor, outward corridor stops & staged hub/SDS pickups before rolling out.",
         }
@@ -432,8 +478,8 @@ def resolve_temporal_phase(
             "summary": f"{pending_notes_count} room note(s) & {easy_close_count} easy-close item(s) ready for fast desk sweep.",
         }
     return {
-        "phase": "field_transition",
-        "label": "🚗 FIELD ROUTE & TRANSITION",
+        "phase": "between_stops_move_vs_stay",
+        "label": "🧭 BETWEEN-STOPS MOVE-VS-STAY",
         "recommended_mode": "vehicle",
         "summary": "Between stops — next target, timeline slack & staged deliveries active.",
     }

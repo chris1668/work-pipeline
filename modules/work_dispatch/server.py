@@ -261,8 +261,9 @@ async function clearCache(){
 }
 
 function applyStatePayload(payload){
-  if(!payload || typeof payload !== 'object') return;
+  if(!payload || typeof payload !== 'object' || payload.unchanged) return;
   STATE = payload;
+  if(payload.state_version) window.__pdLastStateVersion = String(payload.state_version);
   document.getElementById('zone-name').textContent = STATE.zone_name;
   document.getElementById('meta-line').textContent = `${STATE.date} • Synced: ${STATE.updated_at} • Assigned: ${(STATE.assigned_to_me||[]).length} • Zone Queue: ${(STATE.zone_unassigned||[]).length}`;
 
@@ -381,8 +382,10 @@ function applyStatePayload(payload){
   if (typeof refreshPhaseA === 'function') { try { refreshPhaseA(STATE); } catch (e) {} }
   if (typeof renderPhaseD === 'function') { try { renderPhaseD(STATE); } catch (e) { console.error('Phase D render error:', e); } }
 }
-async function loadState(){
-  const payload = await api('/api/state?safe=' + (SAFE ? '1' : '0'));
+async function loadState(useDelta){
+  const sinceQ = (useDelta && window.__pdLastStateVersion) ? ('&since=' + encodeURIComponent(window.__pdLastStateVersion)) : '';
+  const payload = await api('/api/state?safe=' + (SAFE ? '1' : '0') + sinceQ);
+  if(payload && payload.unchanged) return STATE;
   applyStatePayload(payload);
   return payload;
 }
@@ -573,7 +576,13 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 return
             if route == "/api/state":
                 safe = (qs.get("safe") or ["1"])[0] != "0"
-                self._send_json(200, eng.build_daily_plan(profile_dir, safe_screen=safe))
+                since_ver = str((qs.get("since") or [""])[0] or "").strip()
+                plan_now = eng.build_daily_plan(profile_dir, safe_screen=safe)
+                cur_ver = str(plan_now.get("state_version") or "")
+                if since_ver and cur_ver and since_ver == cur_ver:
+                    self._send_json(200, {"unchanged": True, "state_version": cur_ver})
+                    return
+                self._send_json(200, plan_now)
                 return
             if route == "/api/stream":
                 safe = (qs.get("safe") or ["1"])[0] != "0"

@@ -133,10 +133,12 @@ function extractPageSnapshot(tabKind) {
       const stateTxt = (colState >= 0 && cells[colState]) ? cells[colState] : "";
       const modTxt = (colModified >= 0 && cells[colModified]) ? cells[colModified] : "";
       let daysWaiting = 0;
+      let updatedIso = "";
       if (modTxt) {
         const parsed = Date.parse(modTxt);
         if (!Number.isNaN(parsed)) {
           daysWaiting = Math.max(0, Math.floor((Date.now() - parsed) / 86400000));
+          updatedIso = new Date(parsed).toISOString().slice(0, 19);
         }
       }
 
@@ -151,6 +153,7 @@ function extractPageSnapshot(tabKind) {
         subject: subject.replace(/\s+/g, " ").trim(),
         snippet: [room ? `Room: ${room}` : "", stateTxt ? `State: ${stateTxt}` : ""].filter(Boolean).join(" | "),
         days_waiting: daysWaiting,
+        updated_at: updatedIso,
         room,
         site,
         group,

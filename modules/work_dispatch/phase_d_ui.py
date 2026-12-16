@@ -41,7 +41,7 @@ PHASE_D_CSS = r"""
 .pd-tl-step.at_risk{border-color:var(--bad)}
 .pd-tl-step.tight{border-color:var(--warn)}
 .pd-tl-arrow{display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted);font-size:0.72rem;min-width:46px;flex-shrink:0;text-align:center}
-.pd-grid-2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(290px,1fr);gap:12px;align-items:start}
+.pd-grid-2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(min(100%,290px),1fr);gap:12px;align-items:start}
 .pd-grid-2>*{min-width:0}
 @media(max-width:920px){.pd-grid-2{grid-template-columns:minmax(0,1fr)}}
 .pd-cockpit{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:13px;margin-bottom:12px;min-width:0;max-width:100%;overflow-wrap:anywhere}
@@ -69,14 +69,15 @@ PHASE_D_CSS = r"""
 .pd-mini-btn.warn{border-color:var(--warn);color:#e3b341}
 .pd-mini-btn.bad{border-color:var(--bad);color:#ff7b72}
 .pd-mini-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:700}
-.pd-room-done-bar{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
-.pd-room-done-bar input{flex:1;min-width:170px;padding:4px 8px;font-size:0.8rem}
-.pd-draft-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
-@media(max-width:780px){.pd-draft-grid{grid-template-columns:1fr}}
-.pd-draft-box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:8px}
+.pd-room-done-bar{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center;min-width:0;max-width:100%}
+.pd-room-done-bar input{flex:1;min-width:130px;max-width:100%;padding:4px 8px;font-size:0.8rem}
+.pd-draft-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:8px}
+.pd-draft-grid>*{min-width:0}
+@media(max-width:780px){.pd-draft-grid{grid-template-columns:minmax(0,1fr)}}
+.pd-draft-box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:8px;min-width:0}
 .pd-draft-box textarea{min-height:92px;font-size:0.82rem;border:none;padding:4px 0;resize:vertical}
 .pd-chip-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.pd-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:3px 9px;font-size:0.78rem}
+.pd-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:3px 9px;font-size:0.78rem;max-width:100%;overflow-wrap:anywhere}
 .pd-status-on_track{background:rgba(63,185,80,.18);color:#56d364;border:1px solid var(--ok)}
 .pd-status-tight{background:rgba(210,153,34,.2);color:#e3b341;border:1px solid var(--warn)}
 .pd-status-at_risk{background:rgba(248,81,73,.2);color:#ff7b72;border:1px solid var(--bad)}
@@ -91,6 +92,7 @@ PHASE_D_CSS = r"""
   .pd-mode-btn{padding:8px 10px;font-size:0.8rem;min-height:36px}
   .pd-mini-btn{padding:6px 10px;font-size:0.78rem;min-height:34px}
   .pd-tl-step{min-width:154px}
+  .pd-room-done-bar{padding-left:0!important}
 }
 
 """
@@ -106,7 +108,7 @@ PHASE_D_PANE_HTML = r"""
       <div class="row" style="gap:6px">
         <span id="pd-commitments-pill" class="pill" style="cursor:pointer" onclick="pdSwitchMode('desk', true)">🤝 0 open promises</span>
         <button class="pd-mini-btn ok" id="pd-autofollow-jump" style="display:none" onclick="pdJumpToLiveSite()" title="Jump immediately to your live arrival / active building">📍 Jump to Live Site</button>
-        <button class="pd-mini-btn pd-pin-btn" id="pd-pin-view-btn" onclick="pdTogglePinView()" title="Pin your current view so live arrivals won't switch tabs while you're browsing another site">📌 Auto-Follow: ON</button>
+        <button class="pd-mini-btn pd-pin-btn" id="pd-pin-view-btn" aria-pressed="false" onclick="pdTogglePinView()" title="Pin Current View so live arrivals won't switch tabs while you intentionally browse another site">📌 Pin Current View</button>
       </div>
     </div>
 
@@ -158,6 +160,7 @@ PHASE_D_PANE_HTML = r"""
 
     <!-- MODE 1: VEHICLE / NEXT STOP -->
     <div id="pd-view-vehicle" class="pd-view active">
+      <div id="pd-move-vs-stay-vehicle"></div>
       <div id="pd-before-leave"></div>
 
       <div class="card" style="padding:10px 13px">
@@ -228,6 +231,7 @@ PHASE_D_PANE_HTML = r"""
           <div id="pd-onsite-switcher" class="pill-list" style="margin:0"></div>
           <span class="muted">Tap any building pill to switch cockpit</span>
         </div>
+        <div id="pd-browsing-other-banner"></div>
       </div>
       <div id="pd-cockpit" class="pd-cockpit">
         <div class="muted">Loading On-Site Cockpit...</div>
@@ -252,7 +256,7 @@ PHASE_D_PANE_HTML = r"""
           <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
             <input type="text" id="pd-voice-style" placeholder="Style hint (e.g. concise, friendly, casual IT tech voice, bullet internal notes, ask for prep period if needed)...">
             <div class="row" style="gap:6px">
-              <input type="text" id="pd-voice-sig" style="flex:1" placeholder="Optional staff reply sign-off (e.g. Thanks, Chris)">
+              <input type="text" id="pd-voice-sig" style="flex:1" placeholder="Optional staff reply sign-off (e.g. Thanks, Alex)">
               <button class="pd-mini-btn ok" onclick="pdSaveVoiceProfile(this)">Save Style Locally</button>
             </div>
           </div>
@@ -346,7 +350,9 @@ PHASE_D_JS = r"""
 window.__pdSelectedSite = '';
 window.__pdMode = 'vehicle';
 window.__pdModeUserPicked = false;
-window.__pdViewPinned = false;
+window.__pdViewPinned = (function() {
+  try { return sessionStorage.getItem('pd_view_pinned') === '1'; } catch (e) { return false; }
+})();
 window.__pdLastMobilityKey = '';
 window.__pdLastStateVersion = '';
 window.__pdSse = null;
@@ -364,27 +370,31 @@ function pdUpdatePinButton() {
   if (!btn) return;
   if (window.__pdViewPinned) {
     btn.className = 'pd-mini-btn pd-pin-btn pinned';
-    btn.textContent = '📌 View Pinned';
+    btn.setAttribute('aria-pressed', 'true');
+    btn.textContent = '📌 Current View Pinned';
   } else {
     btn.className = 'pd-mini-btn pd-pin-btn';
-    btn.textContent = '📌 Auto-Follow: ON';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = '📌 Pin Current View';
   }
 }
 
 function pdTogglePinView() {
   window.__pdViewPinned = !window.__pdViewPinned;
+  try { sessionStorage.setItem('pd_view_pinned', window.__pdViewPinned ? '1' : '0'); } catch (e) {}
   pdUpdatePinButton();
   if (!window.__pdViewPinned) {
     window.__pdModeUserPicked = false;
     window.__pdLastMobilityKey = '';
     const jb = document.getElementById('pd-autofollow-jump');
     if (jb) jb.style.display = 'none';
-    if (typeof STATE !== 'undefined' && STATE) renderPhaseD(STATE);
   }
+  if (typeof STATE !== 'undefined' && STATE) renderPhaseD(STATE);
 }
 
 function pdJumpToLiveSite() {
   window.__pdViewPinned = false;
+  try { sessionStorage.setItem('pd_view_pinned', '0'); } catch (e) {}
   window.__pdModeUserPicked = false;
   window.__pdLastMobilityKey = '';
   pdUpdatePinButton();
@@ -653,7 +663,7 @@ function pdRenderTicketRow(t, siteName) {
     <div class="ticket-row ${t.checked ? 'done' : ''}" style="flex-direction:column;gap:4px">
       <div class="row" style="width:100%;align-items:flex-start;flex-wrap:nowrap">
         <input type="checkbox" ${t.checked ? 'checked' : ''} onchange="toggleItem('ticket:${pdAttr(t.id)}', this.checked)">
-        <div style="flex:1">
+        <div style="flex:1;min-width:0">
           <div class="pill-list" style="margin:0 0 3px">
             <span class="badge ${esc(t.impact_tier)}">${esc(t.impact_tier)}</span>
             ${primeBadge}
@@ -669,7 +679,7 @@ function pdRenderTicketRow(t, siteName) {
           </div>
           <div class="muted">${esc(t.status)} • ${esc(t.assignee)}${t.days_waiting ? ' • ' + t.days_waiting + 'd waiting' : ''} • ${esc((t.impact_reasons || []).join(', '))}</div>
         </div>
-        <button class="btn" onclick="jumpDraft('${pdAttr(t.id)}')">Draft</button>
+        <button class="btn" style="flex-shrink:0" onclick="jumpDraft('${pdAttr(t.id)}')">Draft</button>
       </div>
       ${!t.checked ? `
       <div class="pd-room-done-bar" style="padding-left:28px">
@@ -806,14 +816,19 @@ function renderPhaseD(data) {
     if (sp && sp.site && sp.detail) {
       const stripCls = sp.source_kind === 'geofence_arrival' ? 'geofence' : (sp.source_kind === 'ticket_implied' ? 'forecast' : '');
       const badgeCls = sp.source_kind === 'geofence_arrival' ? 'ok' : (sp.source_kind === 'geofence_conflict' ? 'P0' : 'P2');
+      const altPills = (sp.alternates || []).slice(0, 2).map(alt =>
+        `<button class="pd-mini-btn" data-site="${pdAttr(alt)}" onclick="pdRouteAction('set_start', this.dataset.site)" title="Switch start site to ${pdAttr(alt)}">↳ ${esc(alt)}</button>`
+      ).join('');
       provBox.innerHTML = `
         <div class="pd-provenance-strip ${stripCls}">
           <div>
-            <span class="badge ${badgeCls}">${esc(sp.badge || 'START')}</span>
+            <strong>Why This Start:</strong>
+            <span class="badge ${badgeCls}" style="margin-left:6px">${esc(sp.badge || 'START')}</span>
             <span style="margin-left:6px">${esc(sp.detail)}</span>
           </div>
           <div class="row" style="gap:6px">
-            ${sp.source_kind === 'ticket_implied' ? `<button class="pd-mini-btn ok" data-site="${pdAttr(sp.site)}" onclick="pdRouteAction('confirm_likely_start', this.dataset.site)">✓ Confirm Start</button>` : ''}
+            ${sp.source_kind === 'ticket_implied' ? `<button class="pd-mini-btn ok" data-site="${pdAttr(sp.site)}" onclick="pdRouteAction('confirm_likely_start', this.dataset.site)">✓ Confirm</button>` : ''}
+            ${altPills}
             <button class="pd-mini-btn" onclick="pdOpenSiteSwitchDrawer()">Switch Site</button>
           </div>
         </div>`;
@@ -868,6 +883,23 @@ function renderPhaseD(data) {
   }
 
   // ===== MODE 1: VEHICLE / NEXT =====
+  const mvsVehBox = document.getElementById('pd-move-vs-stay-vehicle');
+  if (mvsVehBox) {
+    if (mvs && mvs.decision && mvs.decision !== 'idle' && (tc.phase === 'between_stops_move_vs_stay' || pd.on_site_geofence)) {
+      const mvsCls = (mvs.decision === 'roll_now' && String(mvs.badge || '').indexOf('🔴') >= 0) ? '' : (mvs.decision === 'finish_one_then_roll' ? 'tight' : 'info');
+      const mvsBdg = mvs.decision === 'stay_and_clear' ? 'ok' : (mvs.decision === 'finish_one_then_roll' ? 'warn' : 'P2');
+      mvsVehBox.innerHTML = `
+        <div class="pd-alert-banner ${mvsCls}">
+          <div class="row">
+            <div><span class="badge ${mvsBdg}">${esc(mvs.badge)}</span> <span style="margin-left:6px;font-size:0.86rem">${esc(mvs.headline)}</span></div>
+            ${mvs.next_site ? `<button class="pd-mini-btn" data-site="${pdAttr(mvs.next_site)}" onclick="pdSelectSite(this.dataset.site, true)">Open ${esc(mvs.next_site)} →</button>` : ''}
+          </div>
+        </div>`;
+    } else {
+      mvsVehBox.innerHTML = '';
+    }
+  }
+
   const blBox = document.getElementById('pd-before-leave');
   if (blBox) {
     const bl = pd.before_leave_alerts || [];
@@ -1106,6 +1138,21 @@ function renderPhaseD(data) {
       <button class="pd-mini-btn ${c.site === selSite ? 'active' : (c.is_current_site ? 'ok' : '')}" data-site="${pdAttr(c.site)}" onclick="pdSelectSite(this.dataset.site, false)">
         ${c.is_current_site ? '📍 ' : '#' + (idx + 1) + ' '}${esc(c.site)} (${c.open_count})
       </button>`).join('');
+  }
+  const browseOtherEl = document.getElementById('pd-browsing-other-banner');
+  if (browseOtherEl) {
+    if (pd.active_site && selSite && selSite.toLowerCase() !== pd.active_site.toLowerCase()) {
+      browseOtherEl.innerHTML = `
+        <div class="row" style="margin-top:7px;padding-top:7px;border-top:1px solid #262c36;font-size:0.82rem">
+          <span class="muted">Viewing <strong>${esc(selSite)}</strong> while live focus is <strong>${esc(pd.active_site)}</strong></span>
+          <div class="row" style="gap:6px">
+            <button class="pd-mini-btn ${window.__pdViewPinned ? 'warn' : ''}" onclick="pdTogglePinView()">${window.__pdViewPinned ? '📌 Current View Pinned' : '📌 Pin Current View'}</button>
+            <button class="pd-mini-btn ok" onclick="pdJumpToLiveSite()">📍 Back to ${esc(pd.active_site)}</button>
+          </div>
+        </div>`;
+    } else {
+      browseOtherEl.innerHTML = '';
+    }
   }
 
   const ck = document.getElementById('pd-cockpit');
@@ -1529,9 +1576,10 @@ function pdConnectStream() {
       if (pdHasUnsavedEdits()) return;
       try {
         const safeParam = (typeof SAFE !== 'undefined' && !SAFE) ? '0' : '1';
-        const r = await fetch('/api/state?safe=' + safeParam);
+        const sinceQ = window.__pdLastStateVersion ? ('&since=' + encodeURIComponent(window.__pdLastStateVersion)) : '';
+        const r = await fetch('/api/state?safe=' + safeParam + sinceQ);
         const payload = await r.json();
-        pdApplyIncomingState(payload, false);
+        if (payload && !payload.unchanged) pdApplyIncomingState(payload, false);
       } catch (e) {}
     }, 12000);
   }

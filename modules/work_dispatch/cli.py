@@ -7,9 +7,11 @@ import importlib.util
 import json
 import os
 import pathlib
+import secrets
 import tempfile
 
 from core import knowledge_mirror as km
+from core import privacy_gate as pg
 from modules.work_dispatch import engine as eng
 from modules.work_dispatch import phase_c as pc
 from modules.work_dispatch import phase_c_ui as pcu
@@ -269,7 +271,8 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
         assert "Automate MDM scripts" in pc.format_boss_checkin_summary(tmp_prof), "Boss check-in summary failed!"
 
         gtok = pc.get_or_create_geo_token(tmp_prof)
-        assert pc.verify_geo_token(tmp_prof, gtok) is True and pc.verify_geo_token(tmp_prof, "bad-token") is False, "Geo token auth failed!"
+        wrong_tok = secrets.token_urlsafe(18)
+        assert pc.verify_geo_token(tmp_prof, gtok) is True and pc.verify_geo_token(tmp_prof, wrong_tok) is False, "Geo token auth failed!"
         gev = pc.handle_geofence_event(tmp_prof, {"_type": "transition", "event": "enter", "desc": "Oak Middle School"})
         assert gev["action"] == "pinned_current_site" and gev["current_site"] == "Oak Middle School", f"Geofence enter failed: {gev}"
         gleave = pc.handle_geofence_event(tmp_prof, {"_type": "transition", "event": "leave", "desc": "Oak Middle School"})
@@ -596,40 +599,67 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                         {"id": "6003", "group": "Zone A", "assignee": "Alex Tech", "site": "Feeder Middle School", "subject": "Room 104 speaker check", "snippet": "Low audio", "status": "Open", "priority": "Medium"},
                     ],
                 })
-                # (a) Weekday stale-day guard (Monday message read on Tuesday MUST NOT hijack Tuesday!)
-                # + Solo teammate soft-intent MUST stay in teammate_site_coverage ONLY!
+                # (a) Weekday stale-day + negated-weekday guard (Monday or "Monday not Tuesday" read on Tuesday MUST NOT hijack Tuesday!)
+                # + Solo teammate soft-intent & short thread-reply MUST stay in teammate_site_coverage ONLY!
+                (prof_ml / "work_dispatch" / "location_log.json").write_text(
+                    json.dumps({
+                        "date": "2026-12-14",
+                        "events": [{"time": "2026-12-14T15:35:00", "event": "enter", "site": "Central Tech Hub", "source": "owntracks", "method": "name"}],
+                    }),
+                    encoding="utf-8",
+                )
                 eng.ingest_payload(prof_ml, {
                     "tab_id": "teams_web",
                     "teams_thread": {
                         "chat_title": "Zone A Field Chat",
                         "messages": [
                             {"author": "Alex Tech", "time": "2026-12-14 06:50", "text": "Starting at Central Tech Hub Monday"},
-                            {"author": "Jordan Field", "time": "7:01 AM", "text": "Looking at starting at Central Tech Hub today"},
+                            {"author": "Alex Tech", "time": "6:55 AM", "text": "Start at Central Tech Hub Monday not Tuesday, not starting at Central Tech Hub today"},
+                            {"author": "Jordan Field", "time": "7:01 AM", "text": "Looking at heading to Central Tech Hub today"},
+                            {"author": "Coordinator", "time": "7:02 AM", "text": "Projector check open at Outer Valley School"},
+                            {"author": "Jordan Field", "time": "7:03 AM", "text": "I'll take that first, on my way"},
                         ],
                     },
                 })
+                # Pre-launch check at 6:30 AM before rollout
+                pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 6, 30, 0)
+                plan_pre = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_pre["phase_d"]["temporal_copilot"]["phase"] == "morning_pre_launch", plan_pre["phase_d"]["temporal_copilot"]
+
+                pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 7, 15, 0)
                 plan_fc = eng.build_daily_plan(prof_ml, safe_screen=False)
                 pd_fc = plan_fc["phase_d"]
-                assert pd_fc["start_anchor"] is None, f"Stale Monday msg or teammate soft-intent hijacked start_anchor: {pd_fc['start_anchor']}"
-                assert any(tc["site"] == "Central Tech Hub" for tc in pd_fc["teammate_site_coverage"]), pd_fc["teammate_site_coverage"]
-                # Ticket-implied Likely-Start Forecaster picks Extension School (EOD pickup carryover + self-touch + Tier 1B!)
+                assert pd_fc["start_anchor"] is None, f"Stale/negated Monday msg or teammate soft-intent hijacked start_anchor: {pd_fc['start_anchor']}"
+                cov_sites = {tc["site"] for tc in pd_fc["teammate_site_coverage"]}
+                assert {"Central Tech Hub", "Outer Valley School"}.issubset(cov_sites), pd_fc["teammate_site_coverage"]
+                assert pd_fc["temporal_copilot"]["phase"] == "in_transit_corridor", pd_fc["temporal_copilot"]
+                # Ticket-implied Likely-Start Forecaster picks Extension School (EOD pickup carryover + self-touch + corridor extension!)
                 lfc = pd_fc["likely_start_forecast"]
                 assert lfc["site"] == "Extension School" and lfc["score"] >= 60, f"Expected Extension School from EOD carryover forecast: {lfc}"
                 assert plan_fc["morning_brief"]["first_stop"] == "Extension School", f"Morning brief should surface likely-start forecast: {plan_fc['morning_brief']}"
                 assert pd_fc["start_provenance"]["source_kind"] == "ticket_implied", pd_fc["start_provenance"]
 
-                # (b) Soft-intent phrasing ("thinking I'll swing by Feeder Middle first") + thread-context short reply ("on my way")
-                eng.ingest_payload(prof_ml, {
-                    "tab_id": "teams_web",
-                    "teams_thread": {
-                        "chat_title": "Zone A Field Chat",
-                        "messages": [
-                            {"author": "Alex Tech", "time": "7:04 AM", "text": "Thinking I'll swing by Feeder Middle School first"},
-                        ],
-                    },
-                })
-                plan_soft = eng.build_daily_plan(prof_ml, safe_screen=False)
-                assert plan_soft["phase_d"]["start_anchor"]["site"] == "Feeder Middle School", plan_soft["phase_d"]["start_anchor"]
+                # (b) Soft-intent phrasing matrix + ticket-ref start + thread-context short reply
+                soft_cases = [
+                    ("I'll start at Feeder Middle School", "Feeder Middle School"),
+                    ("Looking at heading to Gateway One School", "Gateway One School"),
+                    ("Planning to start at Extension School", "Extension School"),
+                    ("Thinking I'll swing by Feeder Middle School first", "Feeder Middle School"),
+                    ("Might hit Gateway One School on the way in", "Gateway One School"),
+                    ("Grabbing the Feeder Middle/Rm 104 issue first", "Feeder Middle School"),
+                    ("I'll grab #6002 first", "Extension School"),
+                ]
+                for phrase_txt, exp_site in soft_cases:
+                    eng.ingest_payload(prof_ml, {
+                        "tab_id": "teams_web",
+                        "teams_thread": {
+                            "chat_title": "Zone A Field Chat",
+                            "messages": [{"author": "Alex Tech", "time": "7:04 AM", "text": phrase_txt}],
+                        },
+                    })
+                    p_chk = eng.build_daily_plan(prof_ml, safe_screen=False)
+                    got_sa = p_chk["phase_d"]["start_anchor"]
+                    assert got_sa and got_sa["site"] == exp_site, f"Soft-intent '{phrase_txt}' expected {exp_site}, got {got_sa}"
 
                 eng.ingest_payload(prof_ml, {
                     "tab_id": "teams_web",
@@ -654,6 +684,7 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                 assert pd_auto["start_anchor"]["site"] == "Extension School" and pd_auto["start_anchor"]["intent"] == "live_location_auto", pd_auto["start_anchor"]
                 assert plan_auto["morning_brief"]["first_stop"] == "Extension School", plan_auto["morning_brief"]
                 assert pd_auto["start_provenance"]["source_kind"] == "geofence_arrival", pd_auto["start_provenance"]
+                assert pd_auto["temporal_copilot"]["phase"] == "onsite_execution", pd_auto["temporal_copilot"]
 
                 # (d) HOT-20261215-002 Conflict Guard: Calendar Meeting at another site triggers alert + 1-tap dismiss silences it!
                 eng.ingest_payload(prof_ml, {
@@ -670,7 +701,64 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                 plan_dismissed = eng.build_daily_plan(prof_ml, safe_screen=False)
                 assert plan_dismissed["phase_d"]["start_location_conflict"] is None, "Dismissed conflict must stay silent!"
 
-                # (e) Live SSE /api/stream?once=1 + Semantic state_version + Mobile Zero-Overflow Viewport Lock check
+                # (d2) Mid-day timestamp recency & Between-Stops Move-vs-Stay auto-follow:
+                # 1) At 10:30 AM, a fresh Teams "heading to Feeder Middle School" in DM supersedes stale 7:15 AM geofence hold!
+                pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 10, 35, 0)
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Coordinator DM",
+                        "is_dm": True,
+                        "messages": [
+                            {"author": "Alex Tech", "time": "10:30 AM", "text": "Heading over to Feeder Middle School now"},
+                        ],
+                    },
+                })
+                # Re-ingest older 7:07 AM channel AFTER 10:30 AM DM to prove actual message timestamp recency beats scrape time!
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Zone A Field Chat",
+                        "messages": [
+                            {"author": "Alex Tech", "time": "7:07 AM", "text": "On my way to Gateway One School"},
+                        ],
+                    },
+                })
+                plan_mid = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_mid["phase_d"]["live_teams_location"]["site"] == "Feeder Middle School", f"Timestamp recency failed: {plan_mid['phase_d']['live_teams_location']}"
+                assert plan_mid["phase_d"]["active_site"] == "Feeder Middle School", plan_mid["phase_d"]["active_site"]
+                assert plan_mid["phase_d"]["temporal_copilot"]["phase"] == "in_transit_corridor", plan_mid["phase_d"]["temporal_copilot"]
+
+                # 2) Geofence enter at Feeder Middle (10:42 AM) -> On-Site Cockpit; Geofence leave (11:05 AM) -> Between-Stops Move-vs-Stay!
+                pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 10, 42, 0)
+                pc.handle_geofence_event(prof_ml, {"_type": "transition", "event": "enter", "desc": "Feeder Middle School"})
+                plan_arr_mid = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_arr_mid["phase_d"]["temporal_copilot"]["phase"] == "onsite_execution", plan_arr_mid["phase_d"]["temporal_copilot"]
+                pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 11, 5, 0)
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {"chat_title": "Coordinator DM", "is_dm": True, "messages": []},
+                })
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {"chat_title": "Zone A Field Chat", "messages": []},
+                })
+                pc.handle_geofence_event(prof_ml, {"_type": "transition", "event": "leave", "desc": "Feeder Middle School"})
+                plan_between = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_between["phase_d"]["temporal_copilot"]["phase"] == "between_stops_move_vs_stay", plan_between["phase_d"]["temporal_copilot"]
+
+                # (d3) Reversible PII Gatekeeper Scrub & Fail-Closed Rehydrate check
+                raw_pii = "Check Room 104 for Ms. Taylor (jtaylor@demo-school.edu) at Gateway One School."
+                scrubbed_pii, pii_map = pg.reversible_scrub(raw_pii, prof_ml)
+                assert "jtaylor@demo-school.edu" not in scrubbed_pii and "Gateway One School" not in scrubbed_pii and "<EMAIL_01>" in scrubbed_pii, scrubbed_pii
+                assert pg.reversible_rehydrate(scrubbed_pii, pii_map) == raw_pii, "Reversible PII rehydration mismatch!"
+                try:
+                    pg.reversible_rehydrate("Corrupted <PERSON_99> token", pii_map, fail_closed=True)
+                    raise AssertionError("Fail-closed rehydrate should reject unresolved token!")
+                except ValueError:
+                    pass
+
+                # (e) Live SSE /api/stream?once=1 + /api/state?since=<ver> Fast-Delta + Mobile Zero-Overflow Viewport Lock check
                 import threading as _th
                 import urllib.request as _ureq
 
@@ -686,12 +774,17 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     assert "event: state\n" in body_sse and "data: " in body_sse, f"Malformed SSE frame: {body_sse[:200]}"
                     data_line = next(ln[len("data: "):] for ln in body_sse.splitlines() if ln.startswith("data: "))
                     sse_obj = json.loads(data_line)
-                    assert sse_obj.get("state_version") and sse_obj["state_version"] == plan_dismissed["state_version"], "Semantic state_version mismatch!"
+                    assert sse_obj.get("state_version") and sse_obj["state_version"] == plan_between["state_version"], "Semantic state_version mismatch!"
+                    with _ureq.urlopen(f"http://127.0.0.1:{tport}/api/state?safe=0&since={sse_obj['state_version']}", timeout=5) as resp_delta:
+                        delta_obj = json.loads(resp_delta.read().decode("utf-8"))
+                    assert delta_obj.get("unchanged") is True and delta_obj.get("state_version") == sse_obj["state_version"], f"Fast-delta unchanged check failed: {delta_obj}"
                     with _ureq.urlopen(f"http://127.0.0.1:{tport}/", timeout=5) as resp_h:
                         rendered_html = resp_h.read().decode("utf-8")
                     assert "viewport-fit=cover" in rendered_html and "overflow-x:clip" in rendered_html, "Mobile zero-overflow viewport lock missing on Dashboard!"
+                    assert "Pin Current View" in rendered_html and "Why This Start:" in rendered_html and "pd-move-vs-stay-vehicle" in rendered_html, "Mobility auto-follow / provenance UI missing!"
                     assert "pd-pin-view-btn" in rendered_html and "pd-start-conflict-banner" in rendered_html and "EventSource" in rendered_html, "Mobility SSE auto-follow UI missing!"
-                    assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "viewport-fit=cover" in kbu.KB_STUDIO_HTML, "Mobile viewport-fit=cover missing on Insights/KB Studio!"
+                    assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "minmax(min(100%" in pcu.INSIGHTS_HTML, "Mobile responsive grid missing on Insights!"
+                    assert "viewport-fit=cover" in kbu.KB_STUDIO_HTML and "minmax(min(100%" in kbu.KB_STUDIO_HTML, "Mobile responsive grid missing on KB Studio!"
                 finally:
                     tsrv.shutdown()
                     tsrv.server_close()

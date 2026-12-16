@@ -20,13 +20,14 @@ def build_unified_nav(active: str = "dispatch") -> str:
         '<style id="wp-unified-nav-css">'
         '.wp-top-shell{position:sticky;top:0;z-index:9999;display:flex;flex-wrap:wrap;align-items:center;'
         'justify-content:space-between;gap:10px;padding:8px 16px;background:#090d14;border-bottom:1px solid #243044;'
-        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px;color:#e6edf3}'
-        '.wp-top-brand{font-weight:700;letter-spacing:.3px;color:#79c0ff;display:flex;align-items:center;gap:8px}'
-        '.wp-top-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center}'
+        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px;color:#e6edf3;max-width:100%;box-sizing:border-box}'
+        '.wp-top-brand{font-weight:700;letter-spacing:.3px;color:#79c0ff;display:flex;align-items:center;gap:8px;min-width:0}'
+        '.wp-top-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}'
         '.wp-nav-link{color:#c9d1d9;text-decoration:none;padding:5px 11px;border-radius:7px;border:1px solid #263244;'
         'background:#121824;font-weight:600;transition:all .15s ease}'
         '.wp-nav-link:hover{border-color:#58a6ff;color:#ffffff}'
         '.wp-nav-link.active{background:#1f6feb;border-color:#58a6ff;color:#ffffff}'
+        '@media(max-width:640px){.wp-top-shell{padding:6px 10px;gap:6px}.wp-nav-link{padding:4px 8px;font-size:12px}}'
         '</style>'
         '<div id="wp-unified-nav" class="wp-top-shell">'
         '<div class="wp-top-brand"><span>WorkPipeline Command Shell</span></div>'
@@ -64,7 +65,7 @@ h3{margin:0 0 8px 0;font-size:0.98rem}
 .muted{color:var(--muted);font-size:0.84rem;overflow-wrap:anywhere}
 main{padding:14px 16px 40px;max-width:1380px;width:100%;margin:0 auto}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-width:0}
-.row>*,.grid>*{min-width:0}
+.row>*,.grid>*,.split>*{min-width:0}
 .btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:0.84rem;text-decoration:none;font-weight:600}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:#0d1117;border-color:var(--accent)}
@@ -79,19 +80,19 @@ main{padding:14px 16px 40px;max-width:1380px;width:100%;margin:0 auto}
 .tab-btn{background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
 .tab-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 .pane{display:none}.pane.active{display:block}
-.grid{display:grid;grid-template-columns:340px 1fr;gap:14px}
-@media(max-width:960px){.grid{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
-.art-item{padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--card);margin-bottom:8px;cursor:pointer}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:14px}
+@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0;max-width:100%}
+.art-item{padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--card);margin-bottom:8px;cursor:pointer;overflow-wrap:anywhere}
 .art-item:hover,.art-item.selected{border-color:var(--accent)}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:1050px){.split{grid-template-columns:1fr}}
-iframe.preview-frame{width:100%;height:500px;background:#ffffff;border:1px solid var(--border);border-radius:8px}
-textarea.code-box{width:100%;height:500px;background:#0b0f16;color:#e6edf3;border:1px solid var(--border);border-radius:8px;padding:10px;font-family:Consolas,monospace;font-size:0.83rem;resize:vertical}
-input[type=text],select{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:0.85rem}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:1050px){.split{grid-template-columns:minmax(0,1fr)}}
+iframe.preview-frame{width:100%;max-width:100%;height:500px;background:#ffffff;border:1px solid var(--border);border-radius:8px}
+textarea.code-box{width:100%;max-width:100%;height:500px;background:#0b0f16;color:#e6edf3;border:1px solid var(--border);border-radius:8px;padding:10px;font-family:Consolas,monospace;font-size:0.83rem;resize:vertical}
+input[type=text],select{background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:0.85rem;max-width:100%}
 .dropzone{border:2px dashed #3b4a62;border-radius:10px;padding:16px;text-align:center;background:#111722;cursor:pointer;margin-bottom:12px}
 .dropzone.over{border-color:var(--accent);background:#152236}
-.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:10px}
 .img-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
 .img-card img{width:100%;height:120px;object-fit:contain;background:#0a0d12;border-radius:6px;border:1px solid #252d3a}
 .toast{position:fixed;bottom:18px;right:18px;background:#1f6feb;color:#fff;padding:10px 14px;border-radius:8px;font-weight:600;display:none;z-index:99999;box-shadow:0 6px 20px rgba(0,0,0,.4)}
@@ -158,7 +159,7 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
                 <option value="in_review">In Review</option>
                 <option value="published">Published</option>
               </select>
-              <input type="text" id="ed-fs-url" placeholder="Optional Freshservice article URL..." style="width:260px">
+              <input type="text" id="ed-fs-url" placeholder="Optional Freshservice article URL..." style="width:260px;max-width:100%">
               <button class="btn" onclick="saveWorkflowStatus()">Update Status</button>
             </div>
             <div class="muted" id="ed-updated"></div>

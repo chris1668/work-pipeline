@@ -44,8 +44,12 @@ from modules.creator_maker.cli import register_subparser as register_creator_mak
 
 
 def get_active_profile() -> tuple[str, pathlib.Path]:
-    ptr = json.loads((ROOT / "active_profile.json").read_text(encoding="utf-8-sig"))
-    name = ptr["active_profile"]
+    ap_file = ROOT / "active_profile.json"
+    if ap_file.exists():
+        ptr = json.loads(ap_file.read_text(encoding="utf-8-sig"))
+        name = str(ptr.get("active_profile") or "_example_org")
+    else:
+        name = "_example_org"
     return name, ROOT / "profiles" / name
 
 

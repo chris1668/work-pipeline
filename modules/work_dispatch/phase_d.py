@@ -141,7 +141,8 @@ GROUP_DIRECTIVE_RE = re.compile(
     re.I,
 )
 FIRST_PERSON_SINGULAR_RE = re.compile(
-    r"\b(?:i'?m|i\s+am|i'?ll|i\s+will|i\s+was|my\s+first\s+stop)\b",
+    r"\b(?:i'?m|i\s+am|i'?ll|i\s+will|i\s+was|i'?d|my\s+first\s+stop|on\s+my\s+way|omw|"
+    r"i\s+(?:might|think|plan|need|have|can|could|should|gonna|going|headed|heading|started|starting))\b",
     re.I,
 )
 DIRECT_SECOND_PERSON_RE = re.compile(
@@ -164,30 +165,40 @@ TEAMS_DELIVERY_NL_RE = re.compile(
 # Milestone L: Nuanced soft-intent start phrasing, live mobility & short thread-context replies
 SOFT_START_INTENT_RE = re.compile(
     r"\b(?:"
-    r"plan(?:ning)?\s+(?:to|on)\s+(?:start(?:ing)?|head(?:ing)?|hit(?:ting)?|swing(?:ing)?\s+by|stop(?:ping)?\s+by|go(?:ing)?)\s+(?:at|to|by|over\s+to|in|around|near)?\s*"
-    r"|look(?:ing)?\s+(?:at|to)\s+(?:start(?:ing)?|head(?:ing)?|hit(?:ting)?|swing(?:ing)?\s+by|stop(?:ping)?\s+by|go(?:ing)?)\s+(?:at|to|by|over\s+to|in|around|near)?\s*"
-    r"|think(?:ing)?\s+(?:i(?:'ll|\s+will|\s+might)\s+|of\s+|about\s+)?(?:start(?:ing)?|swing(?:ing)?\s+by|hit(?:ting)?|stop(?:ping)?\s+by|head(?:ing)?\s+to|go(?:ing)?\s+to|grab(?:bing)?)\s+(?:at|to|by|over\s+to|the)?\s*"
-    r"|(?:might|probably|likely|gonna|going\s+to|i'?ll)\s+(?:hit|swing\s+by|stop\s+by|start\s+(?:at|in|over\s+at)|head\s+(?:over\s+)?to|grab(?:\s+the)?|knock\s+out(?:\s+the)?)\s+"
-    r"|(?:grabbing|knocking\s+out|swinging\s+by|stopping\s+by|going\s+to)\s+(?:the\s+)?(?P<soft_clause>[^.;,\n]{2,70}?)\s+(?:first|on\s+the\s+way\s+in|this\s+morning)\b"
+    r"plan(?:ning)?\s+(?:to|on)\s+(?:start(?:ing)?|head(?:ing)?|hit(?:ting)?|swing(?:ing)?\s+by|stop(?:ping)?\s+by|go(?:ing)?)\s+(?:at|to|by|over\s+to|over\s+at|in|around|near|with)?\s*"
+    r"|look(?:ing)?\s+(?:at|to)\s+(?:start(?:ing)?|head(?:ing)?|hit(?:ting)?|swing(?:ing)?\s+by|stop(?:ping)?\s+by|go(?:ing)?)\s+(?:at|to|by|over\s+to|over\s+at|in|around|near|with)?\s*"
+    r"|think(?:ing)?\s+(?:i(?:'ll|\s+will|\s+might)\s+|of\s+|about\s+)?(?:start(?:ing)?|swing(?:ing)?\s+by|hit(?:ting)?|stop(?:ping)?\s+by|head(?:ing)?(?:\s+over)?\s+to|go(?:ing)?\s+to|grab(?:bing)?)\s+(?:at|to|by|over\s+to|the)?\s*"
+    r"|(?:i'?ll\s+(?:probably\s+|likely\s+)?|might\s+|probably\s+|likely\s+|gonna\s+|going\s+to\s+)(?:hit|swing\s+by|stop\s+by|start\s+(?:at|in|with|over\s+at)|head\s+(?:over\s+)?to|grab(?:\s+the)?|take(?:\s+the)?|knock\s+out(?:\s+the)?)\s+"
+    r"|(?:grabbing|taking|knocking\s+out|swinging\s+by|stopping\s+by|going\s+to|starting\s+with)\s+(?:the\s+)?(?P<soft_clause>[^.;,\n]{2,75}?)\s+(?:first|on\s+the\s+way\s+in|this\s+morning|right\s+away)\b"
     r")",
     re.I,
 )
 
+NEGATED_START_PREFIX_RE = re.compile(
+    r"(?:\b(?:not|never|no|won'?t|aren'?t|isn'?t|don'?t|didn'?t|can'?t|skip(?:ping)?)|instead\s+of)\s+(?:be\s+|going\s+to\s+|planning\s+to\s+)?$",
+    re.I,
+)
+
 LIVE_TEAMS_ARRIVED_RE = re.compile(
-    r"\b(?:just\s+got\s+to|arrived\s+at|made\s+it\s+to|pulled\s+into|on\s+site\s+at|here\s+at|(?:i'?m|i\s+am)\s+(?:currently\s+)?at)\s+(?P<arr_clause>[^.;,\n]{2,65})",
+    r"\b(?:just\s+got\s+to|arrived\s+at|made\s+it\s+to|pulled\s+into|on\s+site\s+at|here\s+at|(?:i'?m|i\s+am)\s+(?:currently\s+|now\s+)?at)\s+(?P<arr_clause>[^.;,\n]{2,65})",
     re.I,
 )
 
 LIVE_TEAMS_ENROUTE_RE = re.compile(
-    r"\b(?:head(?:ing|ed)\s+(?:over\s+)?to|on\s+my\s+way\s+to|omw\s+to|rolling\s+(?:over\s+)?to|leaving\s+for|en\s+route\s+to|driving\s+(?:over\s+)?to)\s+(?P<enr_clause>[^.;,\n]{2,65})",
+    r"\b(?:head(?:ing|ed)\s+(?:over\s+)?to|on\s+my\s+way\s+(?:over\s+)?to|omw\s+to|rolling\s+(?:over\s+)?to|leaving\s+for|en\s+route\s+to|driving\s+(?:over\s+)?to|swing(?:ing)?\s+by\s+(?P<swing_next>[^.;,\n]{2,55}?)\s+(?:next|now))\s*(?P<enr_clause>[^.;,\n]{0,65})",
     re.I,
 )
 
 SHORT_THREAD_REPLY_START_RE = re.compile(
-    r"^\s*(?:(?:sounds\s+good|ok(?:ay)?|got\s+it|copy|roger|sure|yep|yeah|will\s+do|cool|bet)[,!.\s]+)*"
-    r"(?:on\s+my\s+way|omw|head(?:ing|ed)\s+(?:there|over)(?:\s+(?:now|first))?"
-    r"|i(?:'ll|\s+will|\s+can)\s+(?:take|grab|hit|handle|start|head)(?:\s+(?:that|it|this|there|over))?(?:\s+(?:first|now|right\s+now))?"
+    r"^\s*(?:(?:sounds\s+good|ok(?:ay)?|got\s+it|copy|roger|sure|yep|yeah|will\s+do|cool|bet|on\s+it)[,!.\s]+)*"
+    r"(?:on\s+my\s+way|omw|head(?:ing|ed)\s+(?:there|over)(?:\s+(?:now|first|next))?"
+    r"|i(?:'ll|\s+will|\s+can)\s+(?:take|grab|hit|handle|start|head|swing\s+by)(?:\s+(?:that|it|this|there|over|that\s+one))?(?:\s+(?:first|now|right\s+now|next|after\s+this))?"
     r"|starting\s+there(?:\s+first)?|start\s+there(?:\s+first)?)\b",
+    re.I,
+)
+
+DELIVERY_RUN_START_HINT_RE = re.compile(
+    r"\b(?:start(?:ing)?\s+(?:at\s+)?schools?\s+for\s+deliver(?:y|ies)|doing\s+deliver(?:y|ies)\s+first|deliver(?:y|ies)\s+run\s+first)\b",
     re.I,
 )
 
@@ -350,7 +361,7 @@ def classify_teams_location_intent(
         is_explicit_group = bool(GROUP_DIRECTIVE_RE.search(eff_txt)) and not is_singular_self_statement
         if eff_author.strip() and not self_post:
             return "group_or_relayed_directive" if is_explicit_group else "solo_teammate_status"
-        # Unknown/missing author (e.g. teams-adhoc-* summary or fallback line) NEVER hijacks Chris's start site!
+        # Unknown/missing author (e.g. teams-adhoc-* summary or fallback line) NEVER hijacks the technician's start site!
         if is_explicit_group:
             return "group_or_relayed_directive"
         return "solo_teammate_status"
@@ -593,17 +604,36 @@ def find_site_in_text_ordered(text: str, zone_cfg: dict[str, Any]) -> str:
     return best[2] if best else ""
 
 
+def _positive_and_negated_weekdays(low_text: str) -> tuple[set[int], set[int]]:
+    """Classify weekday mentions into positive vs negated ('not Tuesday', 'except Tuesday', 'other than Tuesday')."""
+    pos: set[int] = set()
+    neg: set[int] = set()
+    for m in _WEEKDAY_RE.finditer(low_text):
+        w = m.group(1).lower()
+        idx = _WEEKDAY_NAME_TO_IDX.get(w)
+        if idx is None:
+            continue
+        prefix = low_text[max(0, m.start() - 24) : m.start()]
+        if re.search(r"\b(?:not|except|besides|other\s+than|skip(?:ping)?|no)\s+(?:on\s+|for\s+)?$", prefix):
+            neg.add(idx)
+        else:
+            pos.add(idx)
+    return pos, neg
+
+
 def _message_targets_other_day(
     text: str,
     msg_time_str: str = "",
     now_dt: datetime.datetime | None = None,
     freshness_hours: int = 14,
 ) -> bool:
-    """Return True if a Teams message explicitly refers to another weekday/past day (e.g., Monday plan read on Tuesday)."""
+    """Return True if a Teams message explicitly refers to another weekday/past day (e.g., Monday plan read on Tuesday, or 'Monday not Tuesday')."""
     ref_dt = now_dt or _SELFTEST_NOW_DT or datetime.datetime.now()
     low = str(text or "").lower()
     if not low:
         return False
+
+    pos_wds, neg_wds = _positive_and_negated_weekdays(low)
 
     # Check explicit ISO date stamp on message metadata if provided (e.g., '2026-12-14 16:30')
     t_str = str(msg_time_str or "").strip()
@@ -616,9 +646,8 @@ def _message_targets_other_day(
                 if age_days >= 2:
                     return True
                 if age_days == 1:
-                    # Yesterday's message is valid for today ONLY if it explicitly says "tomorrow" or today's weekday
-                    today_wds = {k for k, v in _WEEKDAY_NAME_TO_IDX.items() if v == ref_dt.weekday()}
-                    mentions_today_wd = any(re.search(rf"\b{re.escape(w)}\b", low) for w in today_wds)
+                    # Yesterday's message is valid for today ONLY if it positively targets "tomorrow" or today's weekday
+                    mentions_today_wd = (ref_dt.weekday() in pos_wds) and (ref_dt.weekday() not in neg_wds)
                     if not (re.search(r"\btomorrow\b", low) or mentions_today_wd):
                         if m_iso.group(2) and m_iso.group(3):
                             msg_dt = datetime.datetime(d_part.year, d_part.month, d_part.day, int(m_iso.group(2)), int(m_iso.group(3)))
@@ -632,32 +661,34 @@ def _message_targets_other_day(
     if re.search(r"\b(?:yesterday|last\s+week)\b", low) and not re.search(r"\btoday\b", low):
         return True
 
-    # Weekday guard: if message names weekday(s) (e.g. "start at tech office Monday") and NONE match today's weekday
-    wd_hits = [m.group(1).lower() for m in _WEEKDAY_RE.finditer(low)]
-    if wd_hits and not re.search(r"\btoday\b", low):
-        mentioned_idxs = {_WEEKDAY_NAME_TO_IDX[w] for w in wd_hits if w in _WEEKDAY_NAME_TO_IDX}
-        if mentioned_idxs and ref_dt.weekday() not in mentioned_idxs:
+    # Weekday guard: if message negates today's weekday ("start at Hub Monday, not Tuesday") or only names other weekdays
+    if not re.search(r"\btoday\b", low):
+        if ref_dt.weekday() in neg_wds and ref_dt.weekday() not in pos_wds:
+            return True
+        if pos_wds and ref_dt.weekday() not in pos_wds:
             return True
     return False
 
 
 def _segment_for_today_weekday(text: str, now_dt: datetime.datetime | None = None) -> str:
-    """When a message contrasts multiple weekdays (e.g., 'Monday at Hub, Tuesday at North High'), isolate today's clause."""
+    """When a message mentions other weekdays or negates today's weekday (e.g., 'Monday at Hub not Tuesday, ...'), drop non-today clauses."""
     if not text:
         return ""
     ref_dt = now_dt or _SELFTEST_NOW_DT or datetime.datetime.now()
-    wd_hits = [m.group(1).lower() for m in _WEEKDAY_RE.finditer(text)]
-    mentioned_idxs = {_WEEKDAY_NAME_TO_IDX[w] for w in wd_hits if w in _WEEKDAY_NAME_TO_IDX}
-    if len(mentioned_idxs) >= 2 and ref_dt.weekday() in mentioned_idxs:
-        parts = re.split(r"[.;,\n]|\bbut\b", text, flags=re.I)
-        today_parts = []
-        for p in parts:
-            p_wds = {_WEEKDAY_NAME_TO_IDX[m.group(1).lower()] for m in _WEEKDAY_RE.finditer(p) if m.group(1).lower() in _WEEKDAY_NAME_TO_IDX}
-            if ref_dt.weekday() in p_wds:
-                today_parts.append(p)
-        if today_parts:
-            return " ".join(today_parts)
-    return text
+    pos_wds, neg_wds = _positive_and_negated_weekdays(text.lower())
+    if not (pos_wds or neg_wds):
+        return text
+    parts = re.split(r"[.;,\n]|\b(?:but|then|while|whereas)\b", text, flags=re.I)
+    kept_parts: list[str] = []
+    for p in parts:
+        p_low = p.lower()
+        p_pos, p_neg = _positive_and_negated_weekdays(p_low)
+        if ref_dt.weekday() in p_neg and ref_dt.weekday() not in p_pos:
+            continue
+        if p_pos and ref_dt.weekday() not in p_pos and not re.search(r"\btoday\b", p_low):
+            continue
+        kept_parts.append(p)
+    return " ".join(kept_parts)
 
 
 def extract_live_mobility_from_text(text: str, zone_cfg: dict[str, Any]) -> tuple[str, str]:
@@ -665,12 +696,20 @@ def extract_live_mobility_from_text(text: str, zone_cfg: dict[str, Any]) -> tupl
     if not text:
         return "", ""
     for m in LIVE_TEAMS_ARRIVED_RE.finditer(text):
+        prefix = text[max(0, m.start() - 22) : m.start()]
+        if NEGATED_START_PREFIX_RE.search(prefix):
+            continue
         clause = re.split(r"\b(?:then|after|before|and\s+then|next)\b|[.;\n]", m.group("arr_clause"), maxsplit=1, flags=re.I)[0]
         site = find_site_in_text_ordered(clause, zone_cfg)
         if site:
             return "arrived", site
     for m in LIVE_TEAMS_ENROUTE_RE.finditer(text):
-        clause = re.split(r"\b(?:then|after|before|and\s+then|next)\b|[.;\n]", m.group("enr_clause"), maxsplit=1, flags=re.I)[0]
+        prefix = text[max(0, m.start() - 22) : m.start()]
+        if NEGATED_START_PREFIX_RE.search(prefix):
+            continue
+        gd = m.groupdict()
+        raw_cl = gd.get("swing_next") or gd.get("enr_clause") or ""
+        clause = re.split(r"\b(?:then|after|before|and\s+then|next)\b|[.;\n]", raw_cl, maxsplit=1, flags=re.I)[0]
         site = find_site_in_text_ordered(clause, zone_cfg)
         if site:
             return "en_route", site
@@ -683,6 +722,9 @@ def extract_start_site_from_text(text: str, zone_cfg: dict[str, Any], now_dt: da
     focused = _segment_for_today_weekday(text, now_dt=now_dt)
     for pat in (START_ANCHOR_RE, SOFT_START_INTENT_RE):
         for m in pat.finditer(focused):
+            prefix = focused[max(0, m.start() - 24) : m.start()]
+            if NEGATED_START_PREFIX_RE.search(prefix):
+                continue
             gd = m.groupdict()
             window = gd.get("head_clause") or gd.get("meet_clause") or gd.get("soft_clause") or focused[m.end() : m.end() + 65]
             clause = re.split(r"\b(?:then|after|before|and\s+then|followed\s+by)\b|[.;\n]", window, maxsplit=1, flags=re.I)[0]
@@ -870,6 +912,11 @@ def capture_teams_thread_signals(
             if len(ln.strip()) >= 6:
                 msg_entries.append({"author": "", "time": "", "text": ln.strip()})
 
+    mb_cfg = zone_cfg.get("morning_brief") or {}
+    routing_cfg = get_routing_cfg(zone_cfg)
+    w_start_mins = parse_time_to_minutes(str(routing_cfg.get("workday_start_time") or mb_cfg.get("workday_start_time") or "07:00")) or (7 * 60)
+    midday_cutoff_mins = w_start_mins + int(sf_cfg.get("midday_pivot_after_mins") or 105)
+
     found: list[dict[str, Any]] = []
     latest_start: dict[str, Any] | None = None
     latest_live_mob: dict[str, Any] | None = None
@@ -883,6 +930,7 @@ def capture_teams_thread_signals(
         self_post = is_self_author(author, zone_cfg)
         is_other_day = _message_targets_other_day(txt, entry["time"], now_dt=now_dt, freshness_hours=freshness_hours)
         tm = parse_time_to_minutes(txt) or parse_time_to_minutes(entry["time"])
+        is_midday_msg = bool(tm is not None and tm >= midday_cutoff_mins)
 
         # Track parent thread context (site or ticket reference) for short follow-up replies
         mentioned_site = find_site_in_text_ordered(txt, zone_cfg)
@@ -890,18 +938,51 @@ def capture_teams_thread_signals(
         if not mentioned_site and mentioned_ticket and mentioned_ticket in ticket_site_by_id:
             mentioned_site = ticket_site_by_id[mentioned_ticket]
 
-        # 1. Start-anchor extraction (explicit + soft-intent + short-reply thread context)
+        # Capture delivery-run morning intent ("starting at schools for deliveries")
+        if not is_other_day and self_post and DELIVERY_RUN_START_HINT_RE.search(txt):
+            found.append({
+                "kind": "delivery_start_hint",
+                "author": author,
+                "time_mins": tm,
+                "time_label": fmt_minutes_12h(tm) if tm is not None else "",
+                "source": "teams",
+                "channel": chat_title[:40],
+                "title": txt[:140],
+                "captured_at": now_iso,
+            })
+
+        # 1. Start-anchor extraction (explicit + soft-intent + ticket-ref + short-reply thread context)
         s_site = "" if is_other_day else extract_start_site_from_text(txt, zone_cfg, now_dt=now_dt)
         resolved_via = "explicit"
-        if not s_site and not is_other_day and self_post and SHORT_THREAD_REPLY_START_RE.search(txt):
-            if (idx - ctx_idx) <= 3 and ctx_site:
-                s_site = ctx_site
-                resolved_via = "thread_context"
+        has_soft_or_start_verb = bool(START_ANCHOR_RE.search(txt) or SOFT_START_INTENT_RE.search(txt))
+        if not s_site and not is_other_day and self_post and has_soft_or_start_verb and mentioned_ticket in ticket_site_by_id:
+            if not NEGATED_START_PREFIX_RE.search(txt[:28]):
+                s_site = ticket_site_by_id[mentioned_ticket]
+                resolved_via = "ticket_ref"
+        if not s_site and not is_other_day and SHORT_THREAD_REPLY_START_RE.search(txt) and (idx - ctx_idx) <= 4 and ctx_site:
+            if self_post:
+                if not is_midday_msg or re.search(r"\b(?:start(?:ing)?|first)\b", txt, re.I):
+                    s_site = ctx_site
+                    resolved_via = "thread_context"
+            elif author:
+                # Teammate short reply ("on my way" / "I'll take that first") -> teammate coverage ONLY!
+                found.append({
+                    "kind": "teammate_coverage",
+                    "intent": "solo_teammate_status",
+                    "author": author,
+                    "site": ctx_site,
+                    "time_mins": tm,
+                    "time_label": fmt_minutes_12h(tm) if tm is not None else "",
+                    "source": "teams",
+                    "channel": chat_title[:40],
+                    "title": txt[:140],
+                    "captured_at": now_iso,
+                })
 
         if s_site:
             intent = (
                 "self_authored"
-                if resolved_via == "thread_context"
+                if resolved_via in ("thread_context", "ticket_ref")
                 else classify_teams_location_intent(author, txt, zone_cfg, is_dm=is_dm)
             )
             if intent == "solo_teammate_status":
@@ -917,11 +998,31 @@ def capture_teams_thread_signals(
                     "title": txt[:140],
                     "captured_at": now_iso,
                 })
+            elif intent == "self_authored" and is_midday_msg and not re.search(r"\b(?:start(?:ing)?|first\s+stop)\b", txt, re.I):
+                # Mid-day soft-intent site pivot ("thinking I'll swing by Feeder Middle" at 11:15 AM) -> live mobility!
+                latest_live_mob = {
+                    "kind": "live_teams_location",
+                    "mobility_kind": "en_route",
+                    "author": author,
+                    "site": s_site,
+                    "time_mins": tm,
+                    "time_label": fmt_minutes_12h(tm) if tm is not None else "",
+                    "source": "teams",
+                    "channel": chat_title[:40],
+                    "title": txt[:140],
+                    "msg_order": idx,
+                    "captured_at": now_iso,
+                }
             elif intent in ("self_authored", "direct_assignment", "group_or_relayed_directive"):
                 prio_map = {"self_authored": 90, "direct_assignment": 85, "group_or_relayed_directive": 72}
                 cand_prio = prio_map[intent]
-                prev_prio = int(latest_start.get("priority") or 0) if latest_start else -1
-                if latest_start is None or cand_prio >= prev_prio:
+                cand_rank = (cand_prio, tm if tm is not None else -1, idx)
+                prev_rank = (
+                    int(latest_start.get("priority") or 0),
+                    int(latest_start.get("time_mins") if latest_start.get("time_mins") is not None else -1),
+                    int(latest_start.get("msg_order") or -1),
+                ) if latest_start else (-1, -1, -1)
+                if latest_start is None or cand_rank >= prev_rank:
                     latest_start = {
                         "kind": "start_site",
                         "intent": intent,
@@ -941,24 +1042,29 @@ def capture_teams_thread_signals(
         # 2. Live Teams mobility updates ("at <Site> now" / "heading to <Site> now" / short reply "on my way")
         if not is_other_day:
             mob_kind, mob_site = extract_live_mobility_from_text(txt, zone_cfg)
-            if not mob_site and self_post and SHORT_THREAD_REPLY_START_RE.search(txt) and (idx - ctx_idx) <= 3 and ctx_site:
-                if re.search(r"\b(?:on\s+my\s+way|omw|head(?:ing|ed)\s+(?:there|over))\b", txt, re.I):
+            if not mob_site and self_post and SHORT_THREAD_REPLY_START_RE.search(txt) and (idx - ctx_idx) <= 4 and ctx_site:
+                if is_midday_msg or re.search(r"\b(?:on\s+my\s+way|omw|head(?:ing|ed)\s+(?:there|over)|swing\s+by)\b", txt, re.I):
                     mob_kind, mob_site = "en_route", ctx_site
             if mob_site:
                 if self_post:
-                    latest_live_mob = {
-                        "kind": "live_teams_location",
-                        "mobility_kind": mob_kind,
-                        "author": author,
-                        "site": mob_site,
-                        "time_mins": tm,
-                        "time_label": fmt_minutes_12h(tm) if tm is not None else "",
-                        "source": "teams",
-                        "channel": chat_title[:40],
-                        "title": txt[:140],
-                        "msg_order": idx,
-                        "captured_at": now_iso,
-                    }
+                    prev_mob_rank = (
+                        int(latest_live_mob.get("time_mins") if latest_live_mob.get("time_mins") is not None else -1),
+                        int(latest_live_mob.get("msg_order") or -1),
+                    ) if latest_live_mob else (-1, -1)
+                    if latest_live_mob is None or (tm if tm is not None else -1, idx) >= prev_mob_rank:
+                        latest_live_mob = {
+                            "kind": "live_teams_location",
+                            "mobility_kind": mob_kind,
+                            "author": author,
+                            "site": mob_site,
+                            "time_mins": tm,
+                            "time_label": fmt_minutes_12h(tm) if tm is not None else "",
+                            "source": "teams",
+                            "channel": chat_title[:40],
+                            "title": txt[:140],
+                            "msg_order": idx,
+                            "captured_at": now_iso,
+                        }
                 elif author:
                     # Teammate live movement -> teammate coverage ONLY, never overrides tech's location!
                     found.append({
@@ -1148,7 +1254,8 @@ def extract_route_anchors(
                 prov_badge = f"Direct Assignment • {author_lbl or chan_lbl}"
             elif intent == "self_authored":
                 tl = str(sig.get("time_label") or "").strip()
-                via = " (thread reply)" if sig.get("resolved_via") == "thread_context" else ""
+                rv = str(sig.get("resolved_via") or "")
+                via = " (thread reply)" if rv == "thread_context" else (" (ticket ref)" if rv == "ticket_ref" else "")
                 prov_badge = f"Confirmed from your {tl + ' ' if tl else ''}Teams message{via}"
             start_candidates.append({
                 "site": site,
@@ -1230,19 +1337,29 @@ def extract_route_anchors(
             if m_site and m_site != "Unmapped / District":
                 _add_meetup(m_site, tm, str(c.get("title") or "Scheduled meetup"), src_tag, 30)
 
+    def _cap_epoch(iso_val: Any) -> float:
+        s = str(iso_val or "").strip()
+        if not s:
+            return 0.0
+        try:
+            return datetime.datetime.fromisoformat(s).timestamp()
+        except Exception:
+            return 0.0
+
     start_candidates.sort(
         key=lambda x: (
-            -int(x.get("priority") or 0),
-            -int(x.get("time_mins") if x.get("time_mins") is not None else -1),
-            -int(x.get("msg_order") or 0),
-            str(x.get("captured_at") or ""),
-        )
+            int(x.get("priority") or 0),
+            int(x.get("time_mins") if x.get("time_mins") is not None else -1),
+            int(x.get("msg_order") or 0),
+            _cap_epoch(x.get("captured_at")),
+        ),
+        reverse=True,
     )
     live_teams_candidates.sort(
         key=lambda x: (
-            str(x.get("captured_at") or ""),
-            int(x.get("time_mins") if x.get("time_mins") is not None else -1),
+            int(x.get("time_mins") if x.get("time_mins") is not None else (_iso_to_minutes(str(x.get("captured_at") or "")) or -1)),
             int(x.get("msg_order") or 0),
+            _cap_epoch(x.get("captured_at")),
         ),
         reverse=True,
     )
@@ -1580,6 +1697,42 @@ def _get_mobility_autofollow_cfg(zone_cfg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _visited_pickup_hub_yesterday_eod(profile_dir: pathlib.Path | None, zone_cfg: dict[str, Any], yest_iso: str) -> bool:
+    """Check gitignored location_log.json (site name + time only, zero GPS) to see if tech visited pickup_hub_site yesterday >= 2:00 PM."""
+    if profile_dir is None:
+        return False
+    dl_cfg = zone_cfg.get("delivery_logistics") or {}
+    hub_low = str(
+        dl_cfg.get("pickup_hub_site")
+        or (zone_cfg.get("morning_brief") or {}).get("planning_space_label")
+        or ""
+    ).strip().lower()
+    if not hub_low:
+        return False
+    log_p = eng.dispatch_dir(profile_dir) / "location_log.json"
+    if not log_p.exists():
+        return False
+    try:
+        raw = json.loads(log_p.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return False
+    if not isinstance(raw, dict):
+        return False
+    prev_eod = raw.get("previous_eod_hub_visit")
+    if isinstance(prev_eod, dict) and str(prev_eod.get("date") or "") == yest_iso:
+        if str(prev_eod.get("site") or "").strip().lower() == hub_low:
+            return True
+    if str(raw.get("date") or "") == yest_iso:
+        for ev in (raw.get("events") or []):
+            if not isinstance(ev, dict):
+                continue
+            if str(ev.get("site") or "").strip().lower() == hub_low:
+                ev_mins = _iso_to_minutes(str(ev.get("time") or ""))
+                if ev_mins is None or ev_mins >= 14 * 60:
+                    return True
+    return False
+
+
 def compute_likely_start_forecast(
     *,
     active_pool: list[dict[str, Any]],
@@ -1587,6 +1740,8 @@ def compute_likely_start_forecast(
     promises_by_site: dict[str, list[dict[str, Any]]],
     teammate_coverage: list[dict[str, Any]],
     now_dt: datetime.datetime,
+    profile_dir: pathlib.Path | None = None,
+    route_signals: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Calibrated Ticket-Implied Likely-Start & Next-Stop Forecaster.
     Blends (1) commitments & recently self-touched / EOD delivery carryover tickets,
@@ -1609,6 +1764,11 @@ def compute_likely_start_forecast(
     tm_sites = {str(tc.get("site") or "").strip().lower() for tc in teammate_coverage if tc.get("site")}
     today_iso = now_dt.date().isoformat()
     yest_iso = (now_dt.date() - datetime.timedelta(days=1)).isoformat()
+    hub_eod_yesterday = _visited_pickup_hub_yesterday_eod(profile_dir, zone_cfg, yest_iso)
+    has_delivery_run_hint = any(
+        isinstance(s, dict) and s.get("kind") == "delivery_start_hint"
+        for s in (route_signals or [])
+    )
 
     scored: list[dict[str, Any]] = []
     for card in active_pool:
@@ -1642,14 +1802,19 @@ def compute_likely_start_forecast(
         for t in my_active:
             tid = str(t.get("id") or "")
             blob = f"{t.get('subject') or ''} {t.get('snippet') or ''} {t.get('internal_notes') or ''}"
-            if EOD_PICKUP_CARRYOVER_RE.search(blob):
+            is_deliv_tkt = bool(
+                eng.SUPPLY_DELIVERY_RE.search(blob)
+                or _has_delivery_hashtag(blob, zone_cfg)
+                or _has_sds_staging_keywords(blob, zone_cfg)
+            )
+            if EOD_PICKUP_CARRYOVER_RE.search(blob) or (is_deliv_tkt and (hub_eod_yesterday or has_delivery_run_hint)):
                 carryover_tids.append(tid)
             if t.get("last_touched_by_me") or t.get("self_commented"):
                 touched_tids.append(tid)
             else:
                 upd = str(t.get("updated_at") or t.get("last_activity_at") or "")
                 if upd.startswith(today_iso) or upd.startswith(yest_iso):
-                    if t.get("internal_notes"):
+                    if t.get("internal_notes") or int(t.get("days_waiting") or 0) == 0:
                         touched_tids.append(tid)
         if carryover_tids:
             score += w["eod_pickup_carryover"]
@@ -1659,6 +1824,8 @@ def compute_likely_start_forecast(
             reasons.append(f"your recent activity on #{touched_tids[0]}")
         if my_active:
             score += w["self_assigned_active"]
+            if not touched_tids and not carryover_tids:
+                reasons.append(f"your active ticket #{my_active[0].get('id')}")
 
         # 3. Overnight/morning P0 classroom/security & P1 urgent tickets
         p0_tix = [t for t in non_dep if t.get("impact_tier") == "P0" or t.get("prime_kind") in ("security", "network", "classroom")]
@@ -1680,8 +1847,8 @@ def compute_likely_start_forecast(
         # 4. 3-Tier Outward Commute Corridor alignment
         ctier = str(card.get("corridor_tier") or "tier_3")
         tier_w = {
-            "tier_1": (w["corridor_tier_1"], "Tier 1 corridor gateway"),
-            "tier_1b": (w["corridor_tier_1b"], "Tier 1B corridor extension"),
+            "tier_1": (w["corridor_tier_1"], "corridor gateway"),
+            "tier_1b": (w["corridor_tier_1b"], "corridor extension"),
             "tier_2": (w["corridor_tier_2"], "Tier 2 feeder"),
             "tier_3": (w["corridor_tier_3"], ""),
             "tier_3_hub": (w["corridor_tier_3"], ""),
@@ -1706,7 +1873,7 @@ def compute_likely_start_forecast(
             score += w["sds_pickup_alignment"]
             reasons.append("SDS delivery alignment")
 
-        # 6. Teammate coverage penalty (skip doubling up unless Chris has direct P0/meetup)
+        # 6. Teammate coverage penalty (skip doubling up unless the technician has direct P0/meetup/commitment)
         if sl in tm_sites and not card.get("meetups") and not carryover_tids and not today_pr:
             score = max(0, score - w["teammate_coverage_penalty"])
             reasons.append("teammate already covering (-)")
@@ -2026,11 +2193,29 @@ def build_phase_d_enrichment(
     tomorrow_pinned_set = set(ndp.get("pinned_sites") or [])
     dismissed_conflicts = {str(x).strip().lower() for x in (ov.get("dismissed_start_conflicts") or [])}
 
+    # Clear stale live Teams mobility if that site is already marked completed/skipped
+    if live_teams_location:
+        lt_s = str(live_teams_location.get("site") or "")
+        if not lt_s or lt_s in completed_map or lt_s in skipped_set or lt_s not in sites_cfg:
+            live_teams_location = None
+
+    # Timestamp recency guard: if a fresher mid-day Teams mobility signal points to another site
+    # AFTER an earlier geofence arrival (missed mobile exit), let the fresher Teams move supersede stale cur_site!
+    teams_supersedes_geofence = False
+    if cur_site and live_teams_location and live_teams_location.get("site"):
+        lt_s = str(live_teams_location["site"])
+        if lt_s.lower() != cur_site.lower():
+            lt_m = live_teams_location.get("time_mins")
+            arr_m = _iso_to_minutes(arrivals_map.get(cur_site, ""))
+            if lt_m is not None and arr_m is not None and int(lt_m) > int(arr_m) + 5:
+                teams_supersedes_geofence = True
+    eff_cur_site = "" if teams_supersedes_geofence else cur_site
+
     # HOT-20261215-002: Smart Geofence Auto-Start Adoption + Commitment Conflict Guard
     start_location_conflict: dict[str, Any] | None = None
-    if cur_site:
+    if eff_cur_site:
         start_location_conflict = evaluate_start_location_conflict(
-            actual_site=cur_site,
+            actual_site=eff_cur_site,
             start_candidates=start_candidates,
             meetups_by_site=meetups_by_site,
             promises_by_site=early_promises_by_site,
@@ -2043,26 +2228,20 @@ def build_phase_d_enrichment(
         )
         if start_location_conflict is None:
             # Zero-click auto-update: silently adopt live arrival as start anchor when no meeting/directive conflicts!
-            arr_lbl = _fmt_iso_time(arrivals_map.get(cur_site, ""))
+            arr_lbl = _fmt_iso_time(arrivals_map.get(eff_cur_site, ""))
             start_anchor = {
-                "site": cur_site,
+                "site": eff_cur_site,
                 "source": "geofence",
                 "intent": "live_location_auto",
-                "provenance_badge": f"📍 Auto-Updated from Live Arrival • {cur_site}" + (f" ({arr_lbl})" if arr_lbl else ""),
+                "provenance_badge": f"📍 Auto-Updated from Live Arrival • {eff_cur_site}" + (f" ({arr_lbl})" if arr_lbl else ""),
                 "needs_confirmation": False,
                 "confirmed": True,
                 "auto_adopted": True,
-                "reason": f"Auto-updated from your live arrival @ {cur_site}" + (f" ({arr_lbl})" if arr_lbl else ""),
-                "time_mins": _iso_to_minutes(arrivals_map.get(cur_site, "")),
+                "reason": f"Auto-updated from your live arrival @ {eff_cur_site}" + (f" ({arr_lbl})" if arr_lbl else ""),
+                "time_mins": _iso_to_minutes(arrivals_map.get(eff_cur_site, "")),
                 "time_label": arr_lbl,
                 "priority": 96,
             }
-
-    # Clear stale live Teams mobility if that site is already marked completed/skipped
-    if live_teams_location:
-        lt_s = str(live_teams_location.get("site") or "")
-        if not lt_s or lt_s in completed_map or lt_s in skipped_set or lt_s not in sites_cfg:
-            live_teams_location = None
 
     extra_sites: list[str] = []
     if cur_site:
@@ -2108,7 +2287,7 @@ def build_phase_d_enrichment(
         if not prime_badges and any(t.get("prime_kind") == "priority" for t in prime_tix):
             prime_badges.append("HIGH PRIORITY")
 
-        is_cur = bool(cur_site and sname.lower() == cur_site.lower())
+        is_cur = bool(eff_cur_site and sname.lower() == eff_cur_site.lower())
         is_start = bool(start_anchor and sname.lower() == str(start_anchor.get("site") or "").lower())
         is_teams_mob = bool(live_teams_location and sname.lower() == str(live_teams_location.get("site") or "").lower())
         is_completed = sname in completed_map
@@ -2188,6 +2367,8 @@ def build_phase_d_enrichment(
         promises_by_site=early_promises_by_site,
         teammate_coverage=teammate_cov,
         now_dt=now_dt,
+        profile_dir=profile_dir,
+        route_signals=state.get("route_signals") or [],
     )
 
     # Order active pool: Lead (On-Site > Live Teams Mobility > Start Anchor > Strong Likely-Start Forecast) -> Custom Order -> Prime + Corridor
@@ -2709,8 +2890,8 @@ def build_phase_d_enrichment(
     )
 
     final_site_cards = today_cards + overflow_cards + completed_cards + skipped_cards
-    if cur_site and cur_site in card_by_site:
-        active_cockpit_site = cur_site
+    if eff_cur_site and eff_cur_site in card_by_site:
+        active_cockpit_site = eff_cur_site
     elif live_teams_location and live_teams_location.get("site") in card_by_site:
         active_cockpit_site = str(live_teams_location["site"])
     else:
@@ -2741,36 +2922,41 @@ def build_phase_d_enrichment(
         now_mins=now_mins,
         routing_cfg=routing_cfg,
     )
+    completed_or_departed_cnt = len(set(completed_map.keys()) | set(departures_map.keys()))
+    next_target_site = next_card["site"] if next_card else (today_cards[0]["site"] if today_cards else "")
     temporal_copilot = _cmt.resolve_temporal_phase(
         now_mins=now_mins,
         workday_start_mins=workday_start_mins,
         workday_end_mins=workday_end_mins,
-        on_site_geofence=bool(cur_site),
-        current_site=cur_site,
+        on_site_geofence=bool(eff_cur_site),
+        current_site=eff_cur_site,
         today_stop_count=len(today_cards),
         pending_notes_count=len(pending_notes_list),
         easy_close_count=len(commitments_view.get("easy_close") or []),
         live_teams_location=live_teams_location,
+        move_vs_stay=move_vs_stay,
+        completed_or_departed_count=completed_or_departed_cnt,
+        next_site=next_target_site,
     )
 
     # Plain-English "Why This Start" Provenance Strip
     start_provenance: dict[str, Any] = {}
-    if cur_site and start_location_conflict:
+    if eff_cur_site and start_location_conflict:
         start_provenance = {
             "source_kind": "geofence_conflict",
-            "site": cur_site,
+            "site": eff_cur_site,
             "badge": "📍 ON SITE (OBLIGATION ALERT)",
-            "detail": start_location_conflict.get("message") or f"On-site @ {cur_site}",
+            "detail": start_location_conflict.get("message") or f"On-site @ {eff_cur_site}",
             "needs_confirm": False,
             "confidence": "high",
         }
-    elif cur_site:
-        arr_lbl = _fmt_iso_time(arrivals_map.get(cur_site, ""))
+    elif eff_cur_site:
+        arr_lbl = _fmt_iso_time(arrivals_map.get(eff_cur_site, ""))
         start_provenance = {
             "source_kind": "geofence_arrival",
-            "site": cur_site,
+            "site": eff_cur_site,
             "badge": "📍 LIVE ARRIVAL AUTO-UPDATED",
-            "detail": f"Auto-updated from your live arrival @ {cur_site}" + (f" ({arr_lbl})" if arr_lbl else "") + " — no conflicting meetings or directives elsewhere.",
+            "detail": f"Auto-updated from your live arrival @ {eff_cur_site}" + (f" ({arr_lbl})" if arr_lbl else "") + " — no conflicting meetings or directives elsewhere.",
             "needs_confirm": False,
             "confidence": "high",
         }
@@ -2803,6 +2989,11 @@ def build_phase_d_enrichment(
             "detail": str(likely_start_forecast.get("provenance_label") or f"Likely Start: {likely_start_forecast['site']}"),
             "needs_confirm": True,
             "confidence": str(likely_start_forecast.get("confidence") or "medium"),
+            "alternates": [
+                str(c.get("site") or "")
+                for c in (likely_start_forecast.get("candidates") or [])[1:4]
+                if c.get("site") and str(c.get("site")).lower() != str(likely_start_forecast["site"]).lower()
+            ],
         }
 
     mobility_autofollow_cfg = _get_mobility_autofollow_cfg(zone_cfg)
@@ -2814,8 +3005,8 @@ def build_phase_d_enrichment(
         "phase_d": {
             "active_site": active_cockpit_site,
             "next_site": next_card["site"] if next_card else "",
-            "on_site_geofence": bool(cur_site),
-            "current_site": cur_site,
+            "on_site_geofence": bool(eff_cur_site),
+            "current_site": eff_cur_site,
             "first_arrival_site": str(ov.get("first_arrival_site") or ""),
             "last_location_event": ov.get("last_location_event") or {},
             "live_teams_location": live_teams_location,
