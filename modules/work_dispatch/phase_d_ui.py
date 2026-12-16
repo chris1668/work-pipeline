@@ -12,22 +12,26 @@ import re
 
 PHASE_D_CSS = r"""
 /* Phase D.2 Zero-Scroll Field-Flow Layout */
-.pd-mode-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px}
-.pd-mode-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.pd-mode-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px;min-width:0;max-width:100%}
+.pd-mode-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .pd-mode-btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.84rem;display:inline-flex;align-items:center;gap:6px}
 .pd-mode-btn:hover{border-color:var(--accent)}
 .pd-mode-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 .pd-count-pill{background:rgba(0,0,0,.28);padding:1px 6px;border-radius:10px;font-size:0.74rem}
 .pd-mode-btn.active .pd-count-pill{background:rgba(13,17,23,.22);color:#0d1117}
-.pd-break-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pd-break-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
 .pd-view{display:none}.pd-view.active{display:block}
-.pd-brief-compact{background:var(--panel);border:1px solid var(--border);border-left:3px solid #38bdf8;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:0.86rem}
-.pd-picker-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #262c36}
-.pd-picker-row input[type=text]{flex:1;min-width:190px;max-width:320px;padding:5px 8px;font-size:0.83rem}
-.pd-alert-banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);border-radius:10px;padding:9px 12px;margin-bottom:10px}
+.pd-brief-compact{background:var(--panel);border:1px solid var(--border);border-left:3px solid #38bdf8;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:0.86rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.pd-provenance-strip{background:rgba(88,166,255,.08);border:1px solid rgba(88,166,255,.34);border-radius:10px;padding:8px 11px;margin-bottom:10px;font-size:0.84rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.pd-provenance-strip.geofence{background:rgba(63,185,80,.09);border-color:rgba(63,185,80,.42)}
+.pd-provenance-strip.forecast{background:rgba(163,113,247,.09);border-color:rgba(163,113,247,.42)}
+.pd-pin-btn.pinned{background:rgba(210,153,34,.22);border-color:var(--warn);color:#f2cc60;font-weight:700}
+.pd-picker-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #262c36;min-width:0}
+.pd-picker-row input[type=text]{flex:1;min-width:160px;max-width:320px;padding:5px 8px;font-size:0.83rem}
+.pd-alert-banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);border-radius:10px;padding:9px 12px;margin-bottom:10px;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .pd-alert-banner.tight{background:rgba(210,153,34,.14);border-color:var(--warn)}
 .pd-alert-banner.info{background:rgba(88,166,255,.11);border-color:var(--accent)}
-.pd-timeline-wrap{display:flex;gap:7px;overflow-x:auto;padding:4px 2px 6px;align-items:stretch}
+.pd-timeline-wrap{display:flex;gap:7px;overflow-x:auto;padding:4px 2px 6px;align-items:stretch;max-width:100%;-webkit-overflow-scrolling:touch}
 .pd-tl-step{min-width:168px;max-width:215px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 10px;cursor:pointer;flex-shrink:0;transition:border-color .15s}
 .pd-tl-step:hover{border-color:var(--accent)}
 .pd-tl-step.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
@@ -38,8 +42,9 @@ PHASE_D_CSS = r"""
 .pd-tl-step.tight{border-color:var(--warn)}
 .pd-tl-arrow{display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted);font-size:0.72rem;min-width:46px;flex-shrink:0;text-align:center}
 .pd-grid-2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(290px,1fr);gap:12px;align-items:start}
-@media(max-width:920px){.pd-grid-2{grid-template-columns:1fr}}
-.pd-cockpit{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:13px;margin-bottom:12px}
+.pd-grid-2>*{min-width:0}
+@media(max-width:920px){.pd-grid-2{grid-template-columns:minmax(0,1fr)}}
+.pd-cockpit{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:13px;margin-bottom:12px;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .pd-cockpit.onsite{border-color:var(--ok);box-shadow:0 0 0 1px rgba(63,185,80,.3)}
 .pd-prime-box{background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.42);border-radius:10px;padding:10px 12px;margin:10px 0}
 .pd-sec-badge{background:rgba(248,81,73,.28);color:#ff9492;border:1px solid var(--bad);font-weight:800}
@@ -100,7 +105,8 @@ PHASE_D_PANE_HTML = r"""
       </div>
       <div class="row" style="gap:6px">
         <span id="pd-commitments-pill" class="pill" style="cursor:pointer" onclick="pdSwitchMode('desk', true)">🤝 0 open promises</span>
-        <button class="pd-mini-btn" onclick="window.__pdModeUserPicked=false; if(window.STATE) renderPhaseD(window.STATE);" title="Re-sync view mode automatically to current time &amp; geofence">Auto-Focus</button>
+        <button class="pd-mini-btn ok" id="pd-autofollow-jump" style="display:none" onclick="pdJumpToLiveSite()" title="Jump immediately to your live arrival / active building">📍 Jump to Live Site</button>
+        <button class="pd-mini-btn pd-pin-btn" id="pd-pin-view-btn" onclick="pdTogglePinView()" title="Pin your current view so live arrivals won't switch tabs while you're browsing another site">📌 Auto-Follow: ON</button>
       </div>
     </div>
 
@@ -117,7 +123,7 @@ PHASE_D_PANE_HTML = r"""
         <button class="pd-mini-btn" id="pd-brk-1" onclick="pdRouteAction('toggle_break','',{break_num:1})">☕ Brk 1</button>
         <button class="pd-mini-btn" id="pd-brk-2" onclick="pdRouteAction('toggle_break','',{break_num:2})">☕ Brk 2</button>
         <button class="pd-mini-btn" id="pd-lunch-btn" onclick="pdLunchPrompt()">🍽️ Lunch</button>
-        <button class="pd-mini-btn" id="pd-live-toggle" onclick="pdToggleAutoRefresh()" title="Auto-refresh every 45s (auto-pauses while typing)"><span class="pd-live-dot" id="pd-live-dot"></span>Live 45s</button>
+        <button class="pd-mini-btn" id="pd-live-toggle" onclick="pdToggleAutoRefresh()" title="Live SSE auto-follow push (auto-pauses while typing or scrolling)"><span class="pd-live-dot" id="pd-live-dot"></span>Live SSE</button>
         <button class="pd-mini-btn" onclick="pdRouteAction('reset','')">Reset</button>
       </div>
     </div>
@@ -145,6 +151,8 @@ PHASE_D_PANE_HTML = r"""
       </details>
     </div>
 
+    <div id="pd-start-conflict-banner"></div>
+    <div id="pd-start-provenance"></div>
     <div id="pd-schedule-alerts"></div>
     <div id="pd-directive-banner"></div>
 
@@ -338,9 +346,58 @@ PHASE_D_JS = r"""
 window.__pdSelectedSite = '';
 window.__pdMode = 'vehicle';
 window.__pdModeUserPicked = false;
+window.__pdViewPinned = false;
+window.__pdLastMobilityKey = '';
+window.__pdLastStateVersion = '';
+window.__pdSse = null;
+window.__pdSseConnected = false;
+window.__pdLastInteractAt = 0;
+window.__pdPendingPayload = null;
+window.__pdPendingFlushTimer = null;
 
 function pdAttr(s) {
   return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function pdUpdatePinButton() {
+  const btn = document.getElementById('pd-pin-view-btn');
+  if (!btn) return;
+  if (window.__pdViewPinned) {
+    btn.className = 'pd-mini-btn pd-pin-btn pinned';
+    btn.textContent = '📌 View Pinned';
+  } else {
+    btn.className = 'pd-mini-btn pd-pin-btn';
+    btn.textContent = '📌 Auto-Follow: ON';
+  }
+}
+
+function pdTogglePinView() {
+  window.__pdViewPinned = !window.__pdViewPinned;
+  pdUpdatePinButton();
+  if (!window.__pdViewPinned) {
+    window.__pdModeUserPicked = false;
+    window.__pdLastMobilityKey = '';
+    const jb = document.getElementById('pd-autofollow-jump');
+    if (jb) jb.style.display = 'none';
+    if (typeof STATE !== 'undefined' && STATE) renderPhaseD(STATE);
+  }
+}
+
+function pdJumpToLiveSite() {
+  window.__pdViewPinned = false;
+  window.__pdModeUserPicked = false;
+  window.__pdLastMobilityKey = '';
+  pdUpdatePinButton();
+  const jb = document.getElementById('pd-autofollow-jump');
+  if (jb) jb.style.display = 'none';
+  if (typeof STATE !== 'undefined' && STATE) renderPhaseD(STATE);
+}
+
+function pdOpenSiteSwitchDrawer() {
+  const dr = document.getElementById('pd-tools-drawer');
+  if (dr) dr.open = true;
+  const inp = document.getElementById('pd-site-input');
+  if (inp) { inp.focus(); inp.select(); }
 }
 
 function pdSwitchMode(mode, userClick) {
@@ -451,12 +508,27 @@ async function pdDraftAllPending(btnEl) {
 }
 
 window.__pdAutoRefreshOn = true;
+function pdUpdateLiveStatusBadge() {
+  const btn = document.getElementById('pd-live-toggle');
+  if (!btn) return;
+  if (!window.__pdAutoRefreshOn) {
+    btn.innerHTML = '<span class="pd-live-dot paused" id="pd-live-dot"></span>Paused';
+  } else if (window.__pdSseConnected) {
+    btn.innerHTML = '<span class="pd-live-dot" id="pd-live-dot"></span>Live SSE';
+  } else {
+    btn.innerHTML = '<span class="pd-live-dot paused" id="pd-live-dot"></span>Poll 12s';
+  }
+}
 function pdToggleAutoRefresh() {
   window.__pdAutoRefreshOn = !window.__pdAutoRefreshOn;
-  const dot = document.getElementById('pd-live-dot');
-  const btn = document.getElementById('pd-live-toggle');
-  if (dot) dot.className = 'pd-live-dot' + (window.__pdAutoRefreshOn ? '' : ' paused');
-  if (btn) btn.innerHTML = `<span class="pd-live-dot${window.__pdAutoRefreshOn ? '' : ' paused'}" id="pd-live-dot"></span>${window.__pdAutoRefreshOn ? 'Live 45s' : 'Paused'}`;
+  if (window.__pdAutoRefreshOn) {
+    pdConnectStream();
+  } else if (window.__pdSse) {
+    try { window.__pdSse.close(); } catch (e) {}
+    window.__pdSse = null;
+    window.__pdSseConnected = false;
+  }
+  pdUpdateLiveStatusBadge();
 }
 
 function pdHasUnsavedEdits() {
@@ -614,10 +686,11 @@ function renderPhaseD(data) {
   const bySite = {};
   cards.forEach(c => { bySite[c.site] = c; });
 
-  // Adaptive Temporal Copilot Auto-Focus & Hero Strip (Approved Option A)
+  // Adaptive Temporal Copilot Auto-Follow & Hero Strip (Approved Option A + Milestone L Mobility Auto-Follow)
   const tc = pd.temporal_copilot || {};
   const cmt = pd.commitments || {};
   const mvs = pd.move_vs_stay || {};
+  const ltMob = pd.live_teams_location || {};
   const tBadge = document.getElementById('pd-temporal-badge');
   const tSum = document.getElementById('pd-temporal-summary');
   const cPill = document.getElementById('pd-commitments-pill');
@@ -628,9 +701,36 @@ function renderPhaseD(data) {
     const ecCnt = (cmt.easy_close || []).length;
     cPill.textContent = `🤝 ${pCnt} promise(s) • ⚡ ${ecCnt} easy-close`;
   }
-  if (!window.__pdModeUserPicked && tc.recommended_mode) {
+  pdUpdatePinButton();
+
+  // Dynamic Mobility Auto-Follow: automatically track geofence arrivals, departures & live Teams pivots unless view is pinned
+  const mobKey = [
+    pd.current_site || '',
+    tc.phase || '',
+    pd.active_site || '',
+    ltMob.site || '',
+    ltMob.mobility_kind || ''
+  ].join('|');
+  const mobChanged = (window.__pdLastMobilityKey !== '' && mobKey !== window.__pdLastMobilityKey);
+  const firstMobilityInit = (window.__pdLastMobilityKey === '');
+  const jumpBtn = document.getElementById('pd-autofollow-jump');
+
+  if ((firstMobilityInit || mobChanged) && !window.__pdViewPinned) {
+    if (pd.active_site && bySite[pd.active_site]) {
+      window.__pdSelectedSite = pd.active_site;
+    }
+    if (tc.recommended_mode && (firstMobilityInit || mobChanged || !window.__pdModeUserPicked)) {
+      pdSwitchMode(tc.recommended_mode, false);
+      window.__pdModeUserPicked = false;
+    }
+    if (jumpBtn) jumpBtn.style.display = 'none';
+  } else if (mobChanged && window.__pdViewPinned && jumpBtn && pd.active_site) {
+    jumpBtn.textContent = `📍 Live @ ${pd.active_site} — Jump`;
+    jumpBtn.style.display = 'inline-block';
+  } else if (!window.__pdModeUserPicked && !window.__pdViewPinned && tc.recommended_mode) {
     pdSwitchMode(tc.recommended_mode, false);
   }
+  window.__pdLastMobilityKey = mobKey;
 
   // Mode tab badges & Breaks/Lunch status
   const cntToday = document.getElementById('pd-cnt-today');
@@ -675,6 +775,51 @@ function renderPhaseD(data) {
     mInline.innerHTML = mList.length
       ? mList.map(m => `<span class="pill" style="cursor:pointer" data-site="${pdAttr(m.site)}" onclick="pdSelectSite(this.dataset.site, true)">🕒 ${esc(m.time_label)} @ ${esc(m.site)}</span>`).join('')
       : '<span class="muted">No timed campus meetups</span>';
+  }
+
+  // Start-Location Obligation Conflict Alert (ONLY shown when actual arrival conflicts with a meeting, directive, or planned meetup!)
+  const confBox = document.getElementById('pd-start-conflict-banner');
+  if (confBox) {
+    const sc = pd.start_location_conflict;
+    if (sc && sc.active) {
+      confBox.innerHTML = `
+        <div class="pd-alert-banner" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <div>
+            <span class="badge P0">${esc(sc.badge || '⚠️ START CONFLICT')}</span>
+            <strong style="margin-left:6px">${esc(sc.message || '')}</strong>
+          </div>
+          <div class="row" style="gap:6px">
+            ${sc.maps_url ? `<a class="pd-mini-btn warn" href="${esc(sc.maps_url)}" target="_blank">🗺️ Navigate to ${esc(sc.expected_site)}</a>` : ''}
+            <button class="pd-mini-btn" data-site="${pdAttr(sc.expected_site)}" onclick="pdRouteAction('set_start', this.dataset.site)">Switch to ${esc(sc.expected_site)}</button>
+            <button class="pd-mini-btn ok" data-ckey="${pdAttr(sc.conflict_key || '')}" onclick="pdRouteAction('dismiss_start_conflict', '', {conflict_key: this.dataset.ckey})">✓ Staying Here</button>
+          </div>
+        </div>`;
+    } else {
+      confBox.innerHTML = '';
+    }
+  }
+
+  // Plain-English "Why This Start" Provenance Strip (Live Geofence Auto-Update / Teams Confirmed / Ticket-Implied Forecast)
+  const provBox = document.getElementById('pd-start-provenance');
+  if (provBox) {
+    const sp = pd.start_provenance || {};
+    if (sp && sp.site && sp.detail) {
+      const stripCls = sp.source_kind === 'geofence_arrival' ? 'geofence' : (sp.source_kind === 'ticket_implied' ? 'forecast' : '');
+      const badgeCls = sp.source_kind === 'geofence_arrival' ? 'ok' : (sp.source_kind === 'geofence_conflict' ? 'P0' : 'P2');
+      provBox.innerHTML = `
+        <div class="pd-provenance-strip ${stripCls}">
+          <div>
+            <span class="badge ${badgeCls}">${esc(sp.badge || 'START')}</span>
+            <span style="margin-left:6px">${esc(sp.detail)}</span>
+          </div>
+          <div class="row" style="gap:6px">
+            ${sp.source_kind === 'ticket_implied' ? `<button class="pd-mini-btn ok" data-site="${pdAttr(sp.site)}" onclick="pdRouteAction('confirm_likely_start', this.dataset.site)">✓ Confirm Start</button>` : ''}
+            <button class="pd-mini-btn" onclick="pdOpenSiteSwitchDrawer()">Switch Site</button>
+          </div>
+        </div>`;
+    } else {
+      provBox.innerHTML = '';
+    }
   }
 
   // Schedule risk alert banner
@@ -1285,30 +1430,110 @@ function renderPhaseD(data) {
   }
 }
 
+function pdApplyIncomingState(payload, forceRender) {
+  if (!payload || typeof payload !== 'object') return;
+  const incomingVer = String(payload.state_version || '');
+  if (!forceRender && incomingVer && incomingVer === window.__pdLastStateVersion) {
+    return;
+  }
+  const afCfg = (payload.phase_d && payload.phase_d.mobility_autofollow) || {};
+  const holdMs = Number(afCfg.interaction_hold_ms || 4000);
+  const nowMs = Date.now();
+  const recentlyInteracting = (nowMs - (window.__pdLastInteractAt || 0)) < holdMs;
+  if (!forceRender && (pdHasUnsavedEdits() || recentlyInteracting)) {
+    window.__pdPendingPayload = payload;
+    if (!window.__pdPendingFlushTimer) {
+      window.__pdPendingFlushTimer = setTimeout(function() {
+        window.__pdPendingFlushTimer = null;
+        if (window.__pdPendingPayload) {
+          const nextP = window.__pdPendingPayload;
+          window.__pdPendingPayload = null;
+          pdApplyIncomingState(nextP, false);
+        }
+      }, Math.max(800, holdMs - (nowMs - (window.__pdLastInteractAt || 0)) + 250));
+    }
+    return;
+  }
+  window.__pdPendingPayload = null;
+  window.__pdLastStateVersion = incomingVer;
+  const savedScrollY = window.scrollY || 0;
+  if (typeof window.applyStatePayload === 'function') {
+    window.applyStatePayload(payload);
+  } else {
+    window.STATE = payload;
+    renderPhaseD(payload);
+  }
+  if (Math.abs((window.scrollY || 0) - savedScrollY) > 4) {
+    window.scrollTo(0, savedScrollY);
+  }
+}
+
+function pdConnectStream() {
+  if (!window.__pdAutoRefreshOn || typeof EventSource === 'undefined') return;
+  if (window.__pdSse) {
+    try { window.__pdSse.close(); } catch (e) {}
+    window.__pdSse = null;
+  }
+  const safeParam = (typeof SAFE !== 'undefined' && !SAFE) ? '0' : '1';
+  try {
+    const es = new EventSource('/api/stream?safe=' + safeParam);
+    window.__pdSse = es;
+    es.onopen = function() {
+      window.__pdSseConnected = true;
+      pdUpdateLiveStatusBadge();
+    };
+    es.addEventListener('state', function(ev) {
+      window.__pdSseConnected = true;
+      pdUpdateLiveStatusBadge();
+      try {
+        const data = JSON.parse(ev.data);
+        pdApplyIncomingState(data, false);
+      } catch (e) {}
+    });
+    es.onerror = function() {
+      window.__pdSseConnected = false;
+      pdUpdateLiveStatusBadge();
+    };
+  } catch (e) {
+    window.__pdSseConnected = false;
+    pdUpdateLiveStatusBadge();
+  }
+}
+
 (function hookPhaseD() {
-  if (typeof window.loadState === 'function' && !window.__phaseDHooked) {
-    window.__phaseDHooked = true;
-    const orig = window.loadState;
-    window.loadState = async function(...args) {
-      const res = await orig.apply(this, args);
-      if (typeof STATE !== 'undefined' && STATE) {
-        try { renderPhaseD(STATE); } catch (e) { console.error('Phase D render error:', e); }
-      }
-      return res;
+  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(evName => {
+    window.addEventListener(evName, function() { window.__pdLastInteractAt = Date.now(); }, { passive: true });
+  });
+  if (typeof window.toggleSafe === 'function' && !window.__pdSafeHooked) {
+    window.__pdSafeHooked = true;
+    const origSafe = window.toggleSafe;
+    window.toggleSafe = function(...args) {
+      const r = origSafe.apply(this, args);
+      window.__pdLastStateVersion = '';
+      pdConnectStream();
+      return r;
     };
   }
   setTimeout(function() {
     if (typeof STATE !== 'undefined' && STATE) {
+      window.__pdLastStateVersion = String(STATE.state_version || '');
       try { renderPhaseD(STATE); } catch (e) {}
     }
-  }, 450);
+    pdConnectStream();
+  }, 350);
   if (!window.__pdRefreshTimer) {
-    window.__pdRefreshTimer = setInterval(function() {
+    window.__pdRefreshTimer = setInterval(async function() {
       const pane = document.getElementById('pane-route');
       if (!window.__pdAutoRefreshOn || document.hidden || !pane || !pane.classList.contains('active')) return;
+      if (window.__pdSseConnected) return;
       if (pdHasUnsavedEdits()) return;
-      if (typeof window.loadState === 'function') window.loadState();
-    }, 45000);
+      try {
+        const safeParam = (typeof SAFE !== 'undefined' && !SAFE) ? '0' : '1';
+        const r = await fetch('/api/state?safe=' + safeParam);
+        const payload = await r.json();
+        pdApplyIncomingState(payload, false);
+      } catch (e) {}
+    }, 12000);
   }
 })();
 </script>

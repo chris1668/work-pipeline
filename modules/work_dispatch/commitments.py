@@ -59,6 +59,7 @@ def save_ledger(profile_dir: pathlib.Path, data: dict[str, Any]) -> pathlib.Path
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(p)
+    eng.notify_state_changed()
     return p
 
 
@@ -382,6 +383,7 @@ def resolve_temporal_phase(
     today_stop_count: int,
     pending_notes_count: int,
     easy_close_count: int,
+    live_teams_location: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Resolve the Option A context-shifting Temporal Copilot phase & default view mode."""
     if on_site_geofence and current_site:
@@ -391,6 +393,23 @@ def resolve_temporal_phase(
             "recommended_mode": "onsite",
             "summary": "Geofence active — room execution, site promise recall & Move-vs-Stay advisor engaged.",
         }
+    if live_teams_location and live_teams_location.get("site"):
+        lt_site = str(live_teams_location["site"])
+        lt_kind = str(live_teams_location.get("mobility_kind") or "")
+        if lt_kind == "arrived":
+            return {
+                "phase": "onsite_execution",
+                "label": f"🏫 ON-SITE (TEAMS) • {lt_site}",
+                "recommended_mode": "onsite",
+                "summary": f"Auto-followed your Teams arrival @ {lt_site} — room execution & Move-vs-Stay engaged.",
+            }
+        if lt_kind == "en_route":
+            return {
+                "phase": "in_transit_corridor",
+                "label": f"🚗 EN ROUTE • {lt_site}",
+                "recommended_mode": "vehicle",
+                "summary": f"Auto-followed your Teams transit update toward {lt_site} — next stop & corridor radar ready.",
+            }
     if now_mins >= workday_end_mins - 45:
         return {
             "phase": "eod_tomorrow_lock",

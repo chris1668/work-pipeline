@@ -1012,6 +1012,13 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
             departed_name = matched_site or active_site
             if departed_name:
                 ov["departures"][departed_name] = now_iso
+            ov["last_location_event"] = {
+                "site": departed_name or "Previous Site",
+                "event": "leave",
+                "at": now_iso,
+                "source": ev_type,
+                "method": match_method,
+            }
             st["current_site"] = ""
             eng.save_state(profile_dir, st)
             active_site = ""
@@ -1025,8 +1032,17 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
             })
     elif matched_site:
         st["current_site"] = matched_site
-        # Phase D: record arrival timestamp (school name + time only, zero GPS) & unskip/re-activate if needed
+        # Phase D / Milestone L: auto-record first arrival & live location event (site name + time only, zero GPS)
         ov["arrivals"].setdefault(matched_site, now_iso)
+        if not ov.get("first_arrival_site"):
+            ov["first_arrival_site"] = matched_site
+        ov["last_location_event"] = {
+            "site": matched_site,
+            "event": "enter",
+            "at": now_iso,
+            "source": ev_type,
+            "method": match_method,
+        }
         ov["skipped_sites"] = [s for s in ov.get("skipped_sites", []) if s.lower() != matched_site.lower()]
         ov["completed_sites"].pop(matched_site, None)
         eng.save_state(profile_dir, st)

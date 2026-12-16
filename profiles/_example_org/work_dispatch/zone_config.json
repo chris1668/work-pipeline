@@ -101,6 +101,35 @@
   "geofence": {
     "default_radius_m": 250
   },
+  "mobility_autofollow": {
+    "enabled": true,
+    "sse_heartbeat_sec": 15,
+    "fallback_poll_sec": 12,
+    "interaction_hold_ms": 4000
+  },
+  "start_forecaster": {
+    "enabled": true,
+    "teams_freshness_hours": 14,
+    "midday_pivot_after_mins": 105,
+    "weights": {
+      "morning_commitment": 36,
+      "next_visit_commitment": 18,
+      "recent_self_touch": 34,
+      "eod_pickup_carryover": 32,
+      "self_assigned_active": 18,
+      "overnight_p0_classroom": 32,
+      "fresh_ticket_bonus": 8,
+      "p1_urgent_window": 20,
+      "corridor_tier_1": 26,
+      "corridor_tier_1b": 20,
+      "corridor_tier_2": 13,
+      "corridor_tier_3": 4,
+      "quick_win_cluster_step": 7,
+      "quick_win_cluster_cap": 21,
+      "sds_pickup_alignment": 16,
+      "teammate_coverage_penalty": 18
+    }
+  },
   "routing": {
     "workday_start_time": "07:00",
     "workday_end_time": "16:00",

@@ -574,7 +574,131 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
             assert 'rel="icon"' in srv.DASHBOARD_HTML and "<svg" in srv.FAVICON_SVG, "Work Dispatch favicon missing!"
             assert 'rel="icon"' in pcu.INSIGHTS_HTML and 'rel="icon"' in kbu.KB_STUDIO_HTML, "Insights/KB Studio favicon missing!"
 
-    print("[SELFTEST PASS] Phase A-E Carbon Field Copilot OK: 5-Intent Start, 3-Tier Corridor, SDS Planner, Adaptive Temporal UI, Move-vs-Stay & Commitments Ledger.")
+            # 11. HOT-20261215-002 & Milestone L Part 3: Geofence Auto-Start + Conflict Guard, Soft-Intent/Thread-Reply/Weekday Guard,
+            # Ticket-Implied Likely-Start Forecaster, Live SSE /api/stream?once=1 & Mobile Zero-Overflow Viewport Lock
+            prof_ml = pathlib.Path(td) / "milestone_l_test"
+            (prof_ml / "work_dispatch").mkdir(parents=True, exist_ok=True)
+            (prof_ml / "org_context.json").write_text(json.dumps({"org_name": "Example District"}), encoding="utf-8")
+            (prof_ml / "privacy_policy.json").write_text(json.dumps({"custom_redact_terms": []}), encoding="utf-8")
+            (prof_ml / "work_dispatch" / "zone_config.json").write_text(
+                (prof_c / "work_dispatch" / "zone_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # Pin clock to Tuesday 2026-12-15 07:15 AM
+            prev_clock = pd._SELFTEST_NOW_DT
+            pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 7, 15, 0)
+            try:
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "freshservice_tickets",
+                    "tickets": [
+                        {"id": "6001", "group": "Zone A", "assignee": "Alex Tech", "site": "Gateway One School", "subject": "Monitor cable check", "snippet": "Minor desk cable", "status": "Open", "priority": "Low"},
+                        {"id": "6002", "group": "Zone A", "assignee": "Alex Tech", "site": "Extension School", "subject": "Deliver spare laptop dock", "snippet": "Picked up for delivery first thing tomorrow", "internal_notes": "Picked up for delivery in my van", "status": "Open", "priority": "Medium", "last_touched_by_me": True},
+                        {"id": "6003", "group": "Zone A", "assignee": "Alex Tech", "site": "Feeder Middle School", "subject": "Room 104 speaker check", "snippet": "Low audio", "status": "Open", "priority": "Medium"},
+                    ],
+                })
+                # (a) Weekday stale-day guard (Monday message read on Tuesday MUST NOT hijack Tuesday!)
+                # + Solo teammate soft-intent MUST stay in teammate_site_coverage ONLY!
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Zone A Field Chat",
+                        "messages": [
+                            {"author": "Alex Tech", "time": "2026-12-14 06:50", "text": "Starting at Central Tech Hub Monday"},
+                            {"author": "Jordan Field", "time": "7:01 AM", "text": "Looking at starting at Central Tech Hub today"},
+                        ],
+                    },
+                })
+                plan_fc = eng.build_daily_plan(prof_ml, safe_screen=False)
+                pd_fc = plan_fc["phase_d"]
+                assert pd_fc["start_anchor"] is None, f"Stale Monday msg or teammate soft-intent hijacked start_anchor: {pd_fc['start_anchor']}"
+                assert any(tc["site"] == "Central Tech Hub" for tc in pd_fc["teammate_site_coverage"]), pd_fc["teammate_site_coverage"]
+                # Ticket-implied Likely-Start Forecaster picks Extension School (EOD pickup carryover + self-touch + Tier 1B!)
+                lfc = pd_fc["likely_start_forecast"]
+                assert lfc["site"] == "Extension School" and lfc["score"] >= 60, f"Expected Extension School from EOD carryover forecast: {lfc}"
+                assert plan_fc["morning_brief"]["first_stop"] == "Extension School", f"Morning brief should surface likely-start forecast: {plan_fc['morning_brief']}"
+                assert pd_fc["start_provenance"]["source_kind"] == "ticket_implied", pd_fc["start_provenance"]
+
+                # (b) Soft-intent phrasing ("thinking I'll swing by Feeder Middle first") + thread-context short reply ("on my way")
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Zone A Field Chat",
+                        "messages": [
+                            {"author": "Alex Tech", "time": "7:04 AM", "text": "Thinking I'll swing by Feeder Middle School first"},
+                        ],
+                    },
+                })
+                plan_soft = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_soft["phase_d"]["start_anchor"]["site"] == "Feeder Middle School", plan_soft["phase_d"]["start_anchor"]
+
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Zone A Field Chat",
+                        "messages": [
+                            {"author": "Coordinator", "time": "7:06 AM", "text": "Anyone near ticket #6001 today?"},
+                            {"author": "Alex Tech", "time": "7:07 AM", "text": "Sounds good, I'll take that first, on my way"},
+                        ],
+                    },
+                })
+                plan_tr = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_tr["phase_d"]["start_anchor"]["site"] == "Gateway One School", f"Short reply thread-context resolution failed: {plan_tr['phase_d']['start_anchor']}"
+                assert plan_tr["phase_d"]["live_teams_location"] and plan_tr["phase_d"]["live_teams_location"]["site"] == "Gateway One School", plan_tr["phase_d"]["live_teams_location"]
+
+                # (c) HOT-20261215-002 Core Fix: Geofence Arrival Auto-Updates Start Site Silently (No Conflict -> No Manual Override!)
+                gev_auto = pc.handle_geofence_event(prof_ml, {"_type": "transition", "event": "enter", "desc": "Extension School"})
+                assert gev_auto["current_site"] == "Extension School", gev_auto
+                plan_auto = eng.build_daily_plan(prof_ml, safe_screen=False)
+                pd_auto = plan_auto["phase_d"]
+                assert pd_auto["start_location_conflict"] is None, f"Should NOT alert when no meeting/directive conflicts: {pd_auto['start_location_conflict']}"
+                assert pd_auto["start_anchor"]["site"] == "Extension School" and pd_auto["start_anchor"]["intent"] == "live_location_auto", pd_auto["start_anchor"]
+                assert plan_auto["morning_brief"]["first_stop"] == "Extension School", plan_auto["morning_brief"]
+                assert pd_auto["start_provenance"]["source_kind"] == "geofence_arrival", pd_auto["start_provenance"]
+
+                # (d) HOT-20261215-002 Conflict Guard: Calendar Meeting at another site triggers alert + 1-tap dismiss silences it!
+                eng.ingest_payload(prof_ml, {
+                    "tab_id": "outlook_calendar",
+                    "meetings": [
+                        {"time": "7:45 AM", "title": "Principal AV walkthrough at Feeder Middle School", "location": "Feeder Middle School", "duration_mins": 30},
+                    ],
+                })
+                plan_conf = eng.build_daily_plan(prof_ml, safe_screen=False)
+                sc_conf = plan_conf["phase_d"]["start_location_conflict"]
+                assert sc_conf and sc_conf["active"] and sc_conf["expected_site"] == "Feeder Middle School" and sc_conf["conflict_kind"] == "meeting", sc_conf
+                assert plan_conf["phase_d"]["active_site"] == "Extension School", "Active cockpit must still follow actual geofence site!"
+                pd.apply_route_override(prof_ml, {"action": "dismiss_start_conflict", "conflict_key": sc_conf["conflict_key"]})
+                plan_dismissed = eng.build_daily_plan(prof_ml, safe_screen=False)
+                assert plan_dismissed["phase_d"]["start_location_conflict"] is None, "Dismissed conflict must stay silent!"
+
+                # (e) Live SSE /api/stream?once=1 + Semantic state_version + Mobile Zero-Overflow Viewport Lock check
+                import threading as _th
+                import urllib.request as _ureq
+
+                tsrv = srv.make_server(prof_ml, host="127.0.0.1", port=0)
+                tport = tsrv.server_address[1]
+                t_thread = _th.Thread(target=tsrv.serve_forever, daemon=True)
+                t_thread.start()
+                try:
+                    with _ureq.urlopen(f"http://127.0.0.1:{tport}/api/stream?once=1&safe=0", timeout=5) as resp:
+                        ctype = resp.headers.get("Content-Type", "")
+                        body_sse = resp.read().decode("utf-8")
+                    assert "text/event-stream" in ctype, f"Expected text/event-stream, got {ctype}"
+                    assert "event: state\n" in body_sse and "data: " in body_sse, f"Malformed SSE frame: {body_sse[:200]}"
+                    data_line = next(ln[len("data: "):] for ln in body_sse.splitlines() if ln.startswith("data: "))
+                    sse_obj = json.loads(data_line)
+                    assert sse_obj.get("state_version") and sse_obj["state_version"] == plan_dismissed["state_version"], "Semantic state_version mismatch!"
+                    with _ureq.urlopen(f"http://127.0.0.1:{tport}/", timeout=5) as resp_h:
+                        rendered_html = resp_h.read().decode("utf-8")
+                    assert "viewport-fit=cover" in rendered_html and "overflow-x:clip" in rendered_html, "Mobile zero-overflow viewport lock missing on Dashboard!"
+                    assert "pd-pin-view-btn" in rendered_html and "pd-start-conflict-banner" in rendered_html and "EventSource" in rendered_html, "Mobility SSE auto-follow UI missing!"
+                    assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "viewport-fit=cover" in kbu.KB_STUDIO_HTML, "Mobile viewport-fit=cover missing on Insights/KB Studio!"
+                finally:
+                    tsrv.shutdown()
+                    tsrv.server_close()
+            finally:
+                pd._SELFTEST_NOW_DT = prev_clock
+
+    print("[SELFTEST PASS] Phase A-E + Milestone L Mobility Field Copilot OK: Geofence Auto-Start, Conflict Guard, Soft-Intent/Thread/Weekday Guard, Forecaster & Live SSE.")
 
 
 def dispatch_command(args: argparse.Namespace, prof_name: str, prof_dir: pathlib.Path) -> None:

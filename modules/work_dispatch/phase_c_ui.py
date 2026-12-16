@@ -7,20 +7,22 @@ INSIGHTS_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Metrics, PD &amp; Geofence — WorkPipeline</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
 :root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--purple:#a371f7}
 *{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:clip}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
 header.subhdr{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 h1{margin:0;font-size:1.15rem}
 h3{margin:0 0 8px 0;font-size:0.98rem}
-.muted{color:var(--muted);font-size:0.84rem}
-main{padding:14px 16px 44px;max-width:1400px;margin:0 auto}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.muted{color:var(--muted);font-size:0.84rem;overflow-wrap:anywhere}
+main{padding:14px 16px 44px;max-width:1400px;width:100%;margin:0 auto}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+.row>*,.split>*{min-width:0}
 .btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:6px 11px;border-radius:6px;cursor:pointer;font-size:0.82rem;font-weight:600}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:#0d1117;border-color:var(--accent)}
@@ -30,13 +32,13 @@ main{padding:14px 16px 44px;max-width:1400px;margin:0 auto}
 .tab-btn{background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
 .tab-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 .pane{display:none}.pane.active{display:block}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0;overflow-x:auto}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px}
-.kpi{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}
 .kpi .val{font-size:1.45rem;font-weight:800;color:#79c0ff}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:960px){.split{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse;font-size:0.84rem}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:960px){.split{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:0.84rem;display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 th,td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left}
 th{color:var(--muted);font-weight:600;white-space:nowrap}
 .bar-wrap{background:#0b0f16;border:1px solid var(--border);border-radius:6px;height:11px;overflow:hidden;min-width:96px;display:flex}

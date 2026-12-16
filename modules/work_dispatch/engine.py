@@ -8,12 +8,37 @@ import json
 import os
 import pathlib
 import re
+import threading
 import urllib.parse
 from typing import Any
 
 from core import knowledge_mirror as km
 from core import privacy_gate as pg
 from core import provider_router as pr
+
+_STATE_COND = threading.Condition()
+_STATE_CHANGE_SEQ = 0
+
+
+def notify_state_changed() -> int:
+    """Wake any connected SSE listeners when dispatch state, geofence, or commitments mutate."""
+    global _STATE_CHANGE_SEQ
+    with _STATE_COND:
+        _STATE_CHANGE_SEQ += 1
+        _STATE_COND.notify_all()
+        return _STATE_CHANGE_SEQ
+
+
+def get_state_change_seq() -> int:
+    with _STATE_COND:
+        return _STATE_CHANGE_SEQ
+
+
+def wait_for_state_change(last_seq: int, timeout_sec: float = 15.0) -> int:
+    with _STATE_COND:
+        if _STATE_CHANGE_SEQ == last_seq:
+            _STATE_COND.wait(timeout=max(0.2, float(timeout_sec)))
+        return _STATE_CHANGE_SEQ
 
 P0_RULES = [
     ("Classroom display/projector down", r"\b(projector|display|miracast|screenbeam|smartboard|apple\s*tv).*(down|not\s*working|no\s*signal|broken|blank|won'?t\s*connect)"),
@@ -176,6 +201,7 @@ def save_state(profile_dir: pathlib.Path, state: dict[str, Any]) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp.replace(p)
+    notify_state_changed()
 
 
 def clear_daily_session(profile_dir: pathlib.Path) -> dict[str, Any]:
@@ -573,6 +599,11 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
                 "priority": str(raw.get("priority") or prev_t.get("priority") or "Medium"),
                 "days_waiting": int(raw.get("days_waiting") if raw.get("days_waiting") is not None else (prev_t.get("days_waiting") or 0)),
                 "source_view_url": src_view_url or str(prev_t.get("source_view_url") or ""),
+                "created_at": str(raw.get("created_at") or prev_t.get("created_at") or ""),
+                "updated_at": str(raw.get("updated_at") or prev_t.get("updated_at") or ""),
+                "last_activity_at": str(raw.get("last_activity_at") or prev_t.get("last_activity_at") or ""),
+                "last_touched_by_me": bool(raw.get("last_touched_by_me", prev_t.get("last_touched_by_me", False))),
+                "self_commented": bool(raw.get("self_commented", prev_t.get("self_commented", False))),
                 **scored,
                 "first_seen_at": prev_t.get("first_seen_at") or now_iso,
                 "seen_at": now_iso,
@@ -815,12 +846,24 @@ def build_morning_brief(
 
     pd_info = plan.get("phase_d") or {}
     start_anchor = pd_info.get("start_anchor")
+    cur_site = str(pd_info.get("current_site") or plan.get("current_site") or "").strip()
+    start_conflict = pd_info.get("start_location_conflict") or {}
+    likely_fc = pd_info.get("likely_start_forecast") or {}
 
     first_stop = planning_space
     decision_reason = "Quiet morning (no P0/P1 site drop-in needed) — start at planning space for remote wins & triage."
     target_mins = start_mins
 
-    if start_anchor and start_anchor.get("site"):
+    if cur_site:
+        first_stop = cur_site
+        if start_conflict and start_conflict.get("active"):
+            decision_reason = (
+                f"Live arrival @ {cur_site} — {start_conflict.get('badge') or 'Conflict alert'}: "
+                f"{start_conflict.get('message') or ''}"
+            ).strip()
+        else:
+            decision_reason = f"Auto-updated from your live arrival @ {cur_site} (no conflicting meetings or directives elsewhere)."
+    elif start_anchor and start_anchor.get("site"):
         first_stop = str(start_anchor["site"])
         if start_anchor.get("time_mins") is not None and int(start_anchor["time_mins"]) <= start_mins + 90:
             target_mins = max(6 * 60 + 15, int(start_anchor["time_mins"]) - 10)
@@ -841,6 +884,9 @@ def build_morning_brief(
     elif plan.get("outage_alerts"):
         first_stop = planning_space
         decision_reason = "Active service outage alert — triage from planning space / monitor status first."
+    elif likely_fc.get("enabled") and likely_fc.get("site") and int(likely_fc.get("score") or 0) >= 25:
+        first_stop = str(likely_fc["site"])
+        decision_reason = str(likely_fc.get("provenance_label") or f"Likely Start: {first_stop} based on ticket & corridor signals.")
     elif open_sites:
         corridor_chk = ((plan.get("phase_d") or {}).get("corridor_morning_check") or {})
         corridor_lead = str(corridor_chk.get("recommended_corridor_start") or "").strip()
@@ -1153,7 +1199,65 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         "tabs_health": tabs_health,
     }
     plan["morning_brief"] = build_morning_brief(profile_dir, plan=plan)
+    plan["state_version"] = compute_semantic_state_version(plan)
     return plan
+
+
+def compute_semantic_state_version(plan: dict[str, Any]) -> str:
+    """Deterministic SHA-256 prefix over semantic dispatch state (excludes volatile clock ticks)."""
+    pd_obj = plan.get("phase_d") or {}
+    fp = {
+        "date": plan.get("date"),
+        "current_site": plan.get("current_site"),
+        "safe_screen": plan.get("safe_screen"),
+        "summer_project_mode": plan.get("summer_project_mode"),
+        "outage_alerts": plan.get("outage_alerts") or [],
+        "meetings": plan.get("meetings") or [],
+        "route_order": plan.get("route_order") or [],
+        "active_site": pd_obj.get("active_site"),
+        "next_site": pd_obj.get("next_site"),
+        "on_site_geofence": pd_obj.get("on_site_geofence"),
+        "temporal_copilot": pd_obj.get("temporal_copilot"),
+        "move_vs_stay": pd_obj.get("move_vs_stay"),
+        "start_anchor": pd_obj.get("start_anchor"),
+        "start_location_conflict": pd_obj.get("start_location_conflict"),
+        "likely_start_forecast": pd_obj.get("likely_start_forecast"),
+        "start_provenance": pd_obj.get("start_provenance"),
+        "live_teams_location": pd_obj.get("live_teams_location"),
+        "last_location_event": pd_obj.get("last_location_event"),
+        "overrides": pd_obj.get("overrides"),
+        "workday": pd_obj.get("workday"),
+        "schedule_alerts": pd_obj.get("schedule_alerts"),
+        "before_leave_alerts": pd_obj.get("before_leave_alerts"),
+        "staged_deliveries": pd_obj.get("staged_deliveries"),
+        "teammate_site_coverage": pd_obj.get("teammate_site_coverage"),
+        "commitments": {
+            "open_count": (pd_obj.get("commitments") or {}).get("open_count", 0),
+            "open_ids": [p.get("id") for p in ((pd_obj.get("commitments") or {}).get("open_promises") or [])],
+            "easy_close": [e.get("ticket_id") for e in ((pd_obj.get("commitments") or {}).get("easy_close") or [])],
+        },
+        "pending_notes": [
+            (n.get("ticket_id"), bool(n.get("internal_draft")), bool(n.get("staff_draft")), n.get("shorthand"))
+            for n in (pd_obj.get("pending_room_notes") or [])
+        ],
+        "cards": [
+            (
+                c.get("site"),
+                c.get("open_count"),
+                c.get("is_current_site"),
+                c.get("is_completed"),
+                c.get("is_skipped"),
+                c.get("stay_mins"),
+                [(t.get("id"), t.get("checked"), t.get("room_done"), t.get("impact_tier")) for t in (c.get("tickets") or [])],
+            )
+            for c in (plan.get("site_cards") or [])
+        ],
+        "comms": [(c.get("id"), c.get("checked")) for c in (plan.get("comms_tasks") or [])],
+        "first_stop": (plan.get("morning_brief") or {}).get("first_stop"),
+        "decision_reason": (plan.get("morning_brief") or {}).get("decision_reason"),
+    }
+    raw = json.dumps(fp, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def draft_reply_local(profile_dir: pathlib.Path, ticket_or_text: str, instruction: str = "") -> dict[str, Any]:

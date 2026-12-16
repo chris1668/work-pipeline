@@ -47,43 +47,46 @@ DASHBOARD_HTML = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Work Dispatch — Field Hub</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
 :root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
 *{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:clip}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
 header{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 h1{margin:0;font-size:1.15rem}
-.muted{color:var(--muted);font-size:0.85rem}
-.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:0.75rem;font-weight:700}
+.muted{color:var(--muted);font-size:0.85rem;overflow-wrap:anywhere}
+.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:0.75rem;font-weight:700;max-width:100%;overflow-wrap:anywhere}
 .P0,.bad{background:rgba(248,81,73,.2);color:#ff7b72;border:1px solid var(--bad)}
 .P1,.warn{background:rgba(210,153,34,.2);color:#e3b341;border:1px solid var(--warn)}
 .P2{background:rgba(88,166,255,.15);color:#79c0ff;border:1px solid var(--accent)}
 .P3,.ok{background:rgba(63,185,80,.18);color:#56d364;border:1px solid var(--ok)}
-.banner{background:rgba(248,81,73,.18);border:1px solid var(--bad);color:#ffb4ae;padding:10px 14px;margin:12px 16px 0;border-radius:8px;font-weight:600}
+.banner{background:rgba(248,81,73,.18);border:1px solid var(--bad);color:#ffb4ae;padding:10px 14px;margin:12px 16px 0;border-radius:8px;font-weight:600;overflow-wrap:anywhere}
 nav.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 0}
 .tab-btn{background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
 .tab-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
-main{padding:14px 16px 40px;max-width:1180px;margin:0 auto}
+main{padding:14px 16px 40px;max-width:1180px;margin:0 auto;width:100%}
 .pane{display:none}.pane.active{display:block}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px}
-.site-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;min-width:0}
+.site-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;min-width:0}
+.row>*,.ticket-row>*{min-width:0}
 .btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:0.85rem;text-decoration:none}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:700}
 .btn.danger{border-color:var(--bad);color:#ff7b72}
-.ticket-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #262c36}
+.ticket-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #262c36;overflow-wrap:anywhere}
 .ticket-row.done{opacity:.5;text-decoration:line-through}
-.ticket-row input[type=checkbox]{width:18px;height:18px;margin-top:3px;cursor:pointer}
-a{color:var(--accent)}
-input[type=text],textarea{width:100%;background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font-family:inherit}
-pre.box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;font-size:0.86rem;overflow:auto}
+.ticket-row input[type=checkbox]{width:18px;height:18px;margin-top:3px;cursor:pointer;flex-shrink:0}
+a{color:var(--accent);overflow-wrap:anywhere}
+code{overflow-wrap:anywhere}
+input[type=text],textarea{width:100%;max-width:100%;background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font-family:inherit}
+pre.box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.86rem;overflow:auto;max-width:100%}
 .pill-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
-.pill{background:#21262d;border:1px solid var(--border);padding:3px 9px;border-radius:14px;font-size:0.8rem}
+.pill{background:#21262d;border:1px solid var(--border);padding:3px 9px;border-radius:14px;font-size:0.8rem;max-width:100%;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -257,10 +260,11 @@ async function clearCache(){
   document.getElementById('ctrl-msg').textContent = 'Daily cache cleared.';
 }
 
-async function loadState(){
-  STATE = await api('/api/state?safe=' + (SAFE ? '1' : '0'));
+function applyStatePayload(payload){
+  if(!payload || typeof payload !== 'object') return;
+  STATE = payload;
   document.getElementById('zone-name').textContent = STATE.zone_name;
-  document.getElementById('meta-line').textContent = `${STATE.date} • Synced: ${STATE.updated_at} • Assigned: ${STATE.assigned_to_me.length} • Zone Queue: ${STATE.zone_unassigned.length}`;
+  document.getElementById('meta-line').textContent = `${STATE.date} • Synced: ${STATE.updated_at} • Assigned: ${(STATE.assigned_to_me||[]).length} • Zone Queue: ${(STATE.zone_unassigned||[]).length}`;
 
   const ml = document.getElementById('maps-link');
   if(STATE.google_maps_url){ ml.href = STATE.google_maps_url; ml.style.display='inline-block'; } else { ml.style.display='none'; }
@@ -374,15 +378,21 @@ async function loadState(){
         <div class="muted">Last sync: ${esc(t.last_sync)} • Items: ${t.item_count}</div>
       </div>
     </div>`).join('');
+  if (typeof refreshPhaseA === 'function') { try { refreshPhaseA(STATE); } catch (e) {} }
+  if (typeof renderPhaseD === 'function') { try { renderPhaseD(STATE); } catch (e) { console.error('Phase D render error:', e); } }
+}
+async function loadState(){
+  const payload = await api('/api/state?safe=' + (SAFE ? '1' : '0'));
+  applyStatePayload(payload);
+  return payload;
 }
 loadState();
 </script>
 
 <script>
-async function refreshPhaseA() {
+async function refreshPhaseA(dataOpt) {
   try {
-    const r = await fetch('/api/state' + (typeof safeScreen !== 'undefined' && !safeScreen ? '?safe=0' : ''));
-    const d = await r.json();
+    const d = dataOpt || (typeof STATE !== 'undefined' && STATE) || await (await fetch('/api/state' + (typeof SAFE !== 'undefined' && !SAFE ? '?safe=0' : ''))).json();
     const sbtn = document.getElementById('summer-btn');
     if (sbtn) {
       const on = !!d.summer_project_mode;
@@ -416,19 +426,9 @@ async function toggleSummerMode() {
     body: JSON.stringify({summer_project_mode: nextOn})
   });
   if (typeof loadState === 'function') await loadState();
-  await refreshPhaseA();
 }
 (function hookPhaseA() {
-  if (typeof window.loadState === 'function' && !window.__phaseAHooked) {
-    window.__phaseAHooked = true;
-    const orig = window.loadState;
-    window.loadState = async function(...args) {
-      const res = await orig.apply(this, args);
-      await refreshPhaseA();
-      return res;
-    };
-  }
-  setTimeout(refreshPhaseA, 350);
+  setTimeout(function() { if (typeof STATE !== 'undefined' && STATE) refreshPhaseA(STATE); }, 350);
 })();
 </script>
 
@@ -437,15 +437,8 @@ async function toggleSummerMode() {
 '''
 
 
-def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
-    if sys.stdout is None or sys.stderr is None:
-        log_dir = pathlib.Path(__file__).resolve().parents[2] / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        lf = open(log_dir / "dispatch.log", "a", encoding="utf-8", buffering=1)
-        if sys.stdout is None:
-            sys.stdout = lf
-        if sys.stderr is None:
-            sys.stderr = lf
+def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
+    """Create the Work Dispatch ThreadingHTTPServer (reusable for live serving and ephemeral selftests)."""
     token = get_or_create_token(profile_dir)
 
     class Handler(BaseHTTPRequestHandler):
@@ -578,9 +571,63 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
                 except Exception as exc:
                     self._send_json(404, {"ok": False, "error": str(exc)})
                 return
-            if self.path.startswith("/api/state"):
-                safe = "safe=0" not in self.path
+            if route == "/api/state":
+                safe = (qs.get("safe") or ["1"])[0] != "0"
                 self._send_json(200, eng.build_daily_plan(profile_dir, safe_screen=safe))
+                return
+            if route == "/api/stream":
+                safe = (qs.get("safe") or ["1"])[0] != "0"
+                once = (qs.get("once") or ["0"])[0] in ("1", "true", "yes")
+                zone_cfg = eng.load_zone_config(profile_dir)
+                af_cfg = pd._get_mobility_autofollow_cfg(zone_cfg)
+                hb_sec = int(af_cfg.get("sse_heartbeat_sec") or 15)
+                last_seq = eng.get_state_change_seq()
+                plan_now = eng.build_daily_plan(profile_dir, safe_screen=safe)
+                last_ver = str(plan_now.get("state_version") or "")
+                frame = f"event: state\ndata: {json.dumps(plan_now)}\n\n".encode("utf-8")
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-transform")
+                self.send_header("X-Accel-Buffering", "no")
+                if once:
+                    self.send_header("Connection", "close")
+                    self.send_header("Content-Length", str(len(frame)))
+                    self.close_connection = True
+                else:
+                    self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                try:
+                    self.wfile.write(frame)
+                    self.wfile.flush()
+                    if once:
+                        return
+                    while True:
+                        new_seq = eng.wait_for_state_change(last_seq, timeout_sec=float(hb_sec))
+                        if new_seq != last_seq:
+                            last_seq = new_seq
+                            plan_now = eng.build_daily_plan(profile_dir, safe_screen=safe)
+                            cur_ver = str(plan_now.get("state_version") or "")
+                            if cur_ver != last_ver:
+                                last_ver = cur_ver
+                                frame = f"event: state\ndata: {json.dumps(plan_now)}\n\n".encode("utf-8")
+                                self.wfile.write(frame)
+                                self.wfile.flush()
+                        else:
+                            # Also catch out-of-process file edits (e.g. CLI or external sync) on heartbeat tick
+                            plan_chk = eng.build_daily_plan(profile_dir, safe_screen=safe)
+                            cur_ver = str(plan_chk.get("state_version") or "")
+                            if cur_ver != last_ver:
+                                last_ver = cur_ver
+                                frame = f"event: state\ndata: {json.dumps(plan_chk)}\n\n".encode("utf-8")
+                                self.wfile.write(frame)
+                                self.wfile.flush()
+                            else:
+                                self.wfile.write(b": ping\n\n")
+                                self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    self.close_connection = True
+                    return
                 return
             if self.path == "/api/morning-brief":
                 brief = eng.build_morning_brief(profile_dir)
@@ -725,6 +772,18 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
             else:
                 self._send_json(404, {"error": "Not found"})
 
-    srv = ThreadingHTTPServer((host, port), Handler)
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
+    if sys.stdout is None or sys.stderr is None:
+        log_dir = pathlib.Path(__file__).resolve().parents[2] / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        lf = open(log_dir / "dispatch.log", "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = lf
+        if sys.stderr is None:
+            sys.stderr = lf
+    srv = make_server(profile_dir, host=host, port=port)
     print(f"[OK] Work Dispatch Hub listening on http://{host}:{port} (loopback only)", flush=True)
     srv.serve_forever()
