@@ -19,6 +19,7 @@ from typing import Any
 from core import knowledge_mirror as km
 from core import provider_router as pr
 from modules.work_dispatch import engine as eng
+from modules.work_dispatch import field_context as _fc
 
 # Generic anchor & noise patterns (zero org/school strings)
 START_ANCHOR_RE = re.compile(
@@ -588,14 +589,16 @@ def estimate_drive(
 def find_site_in_text_ordered(text: str, zone_cfg: dict[str, Any]) -> str:
     if not text:
         return ""
-    low = text.lower()
+    low = re.sub(r"\bhighschool\b", "high school", text.lower())
+    low = re.sub(r"\bmiddleschool\b", "middle school", low)
     best: tuple[int, int, str] | None = None
     for sname, info in (zone_cfg.get("sites") or {}).items():
         if not isinstance(info, dict):
             continue
         terms = [sname] + [str(a) for a in (info.get("aliases") or []) if str(a).strip()]
         for term in terms:
-            t_low = term.lower().strip()
+            t_low = re.sub(r"\bhighschool\b", "high school", term.lower().strip())
+            t_low = re.sub(r"\bmiddleschool\b", "middle school", t_low)
             if len(t_low) < 3:
                 continue
             m = re.search(rf"\b{re.escape(t_low)}\b", low)
@@ -621,6 +624,42 @@ def _positive_and_negated_weekdays(low_text: str) -> tuple[set[int], set[int]]:
         else:
             pos.add(idx)
     return pos, neg
+
+
+def _message_targets_tomorrow(
+    text: str,
+    msg_time_str: str = "",
+    now_dt: datetime.datetime | None = None,
+) -> bool:
+    """Return True when a Teams message posted today explicitly plans for tomorrow / next workday."""
+    ref_dt = now_dt or _SELFTEST_NOW_DT or datetime.datetime.now()
+    low = str(text or "").lower()
+    if not low:
+        return False
+    t_str = str(msg_time_str or "").strip()
+    # If the message itself is from yesterday, 'tomorrow' in that message actually means today!
+    if re.search(r"\byesterday\b", t_str, re.I):
+        return False
+    m_iso = re.search(r"(\d{4}-\d{2}-\d{2})", t_str)
+    if m_iso:
+        try:
+            d_part = datetime.date.fromisoformat(m_iso.group(1))
+            if (ref_dt.date() - d_part).days >= 1:
+                return False
+        except ValueError:
+            pass
+    # Check sentence-by-sentence first so 'Phones today. Start at X tomorrow.' works cleanly!
+    sentences = [s.strip() for s in re.split(r"[.;\n]+", low) if s.strip()]
+    for sent in sentences or [low]:
+        if re.search(r"\btoday\b", sent) and not re.search(r"\btomorrow\b", sent):
+            continue
+        if re.search(r"\btomorrow\b", sent) and not re.search(r"\btoday\b", sent):
+            return True
+        nxt_date = datetime.date.fromisoformat(_next_workday_iso(ref_dt.date()))
+        pos_wds, neg_wds = _positive_and_negated_weekdays(sent)
+        if nxt_date.weekday() in pos_wds and nxt_date.weekday() not in neg_wds and ref_dt.weekday() not in pos_wds:
+            return True
+    return False
 
 
 def _message_targets_other_day(
@@ -881,6 +920,7 @@ def capture_teams_thread_signals(
     thread: dict[str, Any],
     zone_cfg: dict[str, Any],
     now_iso: str,
+    profile_dir: pathlib.Path | None = None,
 ) -> list[dict[str, Any]]:
     chat_title = str(thread.get("chat_title") or "Teams Chat")
     is_dm = bool(thread.get("is_dm", False))
@@ -914,6 +954,12 @@ def capture_teams_thread_signals(
             if len(ln.strip()) >= 6:
                 msg_entries.append({"author": "", "time": "", "text": ln.strip()})
 
+    if profile_dir is not None and msg_entries:
+        try:
+            _fc.extract_phone_support_signals(profile_dir, msg_entries, zone_cfg, is_self_author, now_dt=now_dt)
+        except Exception:
+            pass
+
     mb_cfg = zone_cfg.get("morning_brief") or {}
     routing_cfg = get_routing_cfg(zone_cfg)
     w_start_mins = parse_time_to_minutes(str(routing_cfg.get("workday_start_time") or mb_cfg.get("workday_start_time") or "07:00")) or (7 * 60)
@@ -931,6 +977,7 @@ def capture_teams_thread_signals(
         author, txt = _split_inline_speaker_prefix(entry["author"], entry["text"])
         self_post = is_self_author(author, zone_cfg)
         is_other_day = _message_targets_other_day(txt, entry["time"], now_dt=now_dt, freshness_hours=freshness_hours)
+        is_tomorrow_msg = _message_targets_tomorrow(txt, entry["time"], now_dt=now_dt)
         tm = parse_time_to_minutes(txt) or parse_time_to_minutes(entry["time"])
         is_midday_msg = bool(tm is not None and tm >= midday_cutoff_mins)
 
@@ -954,7 +1001,49 @@ def capture_teams_thread_signals(
             })
 
         # 1. Start-anchor extraction (explicit + soft-intent + ticket-ref + short-reply thread context)
-        s_site = "" if is_other_day else extract_start_site_from_text(txt, zone_cfg, now_dt=now_dt)
+        # First check tomorrow start intent per-sentence so "start at X tomorrow" saves to next_day_plan instead of hijacking today
+        today_txt_parts: list[str] = []
+        for sent in [s.strip() for s in re.split(r"[.;\n]+", txt) if s.strip()] or [txt]:
+            if _message_targets_tomorrow(sent, entry["time"], now_dt=now_dt):
+                t_site = extract_start_site_from_text(sent, zone_cfg, now_dt=now_dt)
+                if t_site:
+                    t_intent = classify_teams_location_intent(author, sent, zone_cfg, is_dm=is_dm)
+                    if t_intent in ("self_authored", "direct_assignment", "group_or_relayed_directive"):
+                        found.append({
+                            "kind": "tomorrow_start",
+                            "intent": t_intent,
+                            "author": author,
+                            "site": t_site,
+                            "target_date": _next_workday_iso(now_dt.date()),
+                            "source": "teams",
+                            "channel": chat_title[:40],
+                            "title": sent[:140],
+                            "captured_at": now_iso,
+                        })
+                        if profile_dir is not None:
+                            try:
+                                ndp = load_next_day_plan(profile_dir)
+                                nxt_iso = _next_workday_iso(now_dt.date())
+                                if str(ndp.get("start_source") or "") != "manual":
+                                    ndp["target_date"] = nxt_iso
+                                    ndp["start_site"] = t_site
+                                    ndp["start_source"] = "teams_tomorrow"
+                                    ndp["start_note"] = sent[:140]
+                                    pinned = list(ndp.get("pinned_sites") or [])
+                                    if t_site not in pinned:
+                                        pinned.insert(0, t_site)
+                                    ndp["pinned_sites"] = pinned
+                                    ndp.setdefault("notes", {})[t_site] = sent[:180]
+                                    save_next_day_plan(profile_dir, ndp)
+                            except Exception:
+                                pass
+                    continue
+            today_txt_parts.append(sent)
+        today_txt = ". ".join(today_txt_parts).strip()
+        if not today_txt:
+            continue
+
+        s_site = "" if is_other_day else extract_start_site_from_text(today_txt, zone_cfg, now_dt=now_dt)
         resolved_via = "explicit"
         has_soft_or_start_verb = bool(START_ANCHOR_RE.search(txt) or SOFT_START_INTENT_RE.search(txt))
         if not s_site and not is_other_day and self_post and has_soft_or_start_verb and mentioned_ticket in ticket_site_by_id:
@@ -1744,14 +1833,18 @@ def compute_likely_start_forecast(
     now_dt: datetime.datetime,
     profile_dir: pathlib.Path | None = None,
     route_signals: list[dict[str, Any]] | None = None,
+    active_meeting_sites: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Calibrated Ticket-Implied Likely-Start & Next-Stop Forecaster.
+    """Calibrated Ticket-Implied & Pattern-Learned Likely-Start Forecaster.
     Blends (1) commitments & recently self-touched / EOD delivery carryover tickets,
     (2) overnight/morning P0/P1 urgency weighted by the 3-Tier Outward Commute Corridor,
-    and (3) same-building quick-win cluster density + SDS alignment minus teammate coverage.
+    (3) historical start-location habits (weekday & pre-meeting patterns),
+    and (4) same-building quick-win cluster density + SDS alignment minus teammate coverage.
     """
     cfg = _get_start_forecaster_cfg(zone_cfg)
-    if not cfg.get("enabled", True) or not active_pool:
+    pattern_prof = _fc.compute_start_pattern_profile(profile_dir, zone_cfg, now_dt, active_meeting_sites=active_meeting_sites)
+    pattern_scores = pattern_prof.get("site_scores") or {}
+    if not cfg.get("enabled", True) or (not active_pool and not pattern_scores):
         return {
             "enabled": bool(cfg.get("enabled", True)),
             "site": "",
@@ -1760,6 +1853,7 @@ def compute_likely_start_forecast(
             "provenance_label": "",
             "reasons": [],
             "candidates": [],
+            "pattern_profile": pattern_prof,
         }
 
     w = cfg["weights"]
@@ -1875,7 +1969,14 @@ def compute_likely_start_forecast(
             score += w["sds_pickup_alignment"]
             reasons.append("SDS delivery alignment")
 
-        # 6. Teammate coverage penalty (skip doubling up unless the technician has direct P0/meetup/commitment)
+        # 6. Historical start-location habit (weekday + pre-meeting pattern)
+        pat_hit = pattern_scores.get(sl)
+        if pat_hit and int(pat_hit.get("bonus") or 0) > 0:
+            score += int(pat_hit["bonus"])
+            if pat_hit.get("reason"):
+                reasons.append(str(pat_hit["reason"]))
+
+        # 7. Teammate coverage penalty (skip doubling up unless the technician has direct P0/meetup/commitment)
         if sl in tm_sites and not card.get("meetups") and not carryover_tids and not today_pr:
             score = max(0, score - w["teammate_coverage_penalty"])
             reasons.append("teammate already covering (-)")
@@ -1890,6 +1991,23 @@ def compute_likely_start_forecast(
                 "open_count": int(card.get("open_count") or 0),
             })
 
+    # Include strong historical start sites even if they currently have 0 open tickets
+    seen_scored_low = {s["site"].lower() for s in scored}
+    for sl_low, pat_hit in pattern_scores.items():
+        if sl_low in seen_scored_low or sl_low in tm_sites:
+            continue
+        p_bonus = int(pat_hit.get("bonus") or 0)
+        if p_bonus >= 6:
+            _, c_rank, _ = get_site_corridor_tier(pat_hit["site"], zone_cfg)
+            scored.append({
+                "site": pat_hit["site"],
+                "score": p_bonus + (w["corridor_tier_1"] // 2 if c_rank == 1 else 0),
+                "reasons": [str(pat_hit.get("reason") or "habitual start site")],
+                "corridor_rank": c_rank,
+                "p0_count": 0,
+                "open_count": 0,
+            })
+
     scored.sort(key=lambda x: (-x["score"], -x["p0_count"], x["corridor_rank"], x["site"]))
     if not scored:
         return {
@@ -1900,6 +2018,7 @@ def compute_likely_start_forecast(
             "provenance_label": "",
             "reasons": [],
             "candidates": [],
+            "pattern_profile": pattern_prof,
         }
 
     top = scored[0]
@@ -1913,6 +2032,7 @@ def compute_likely_start_forecast(
         "provenance_label": f"Likely Start: {top['site']} — implied by {why_str}",
         "reasons": top["reasons"],
         "candidates": [{"site": c["site"], "score": c["score"], "reasons": c["reasons"]} for c in scored[:4]],
+        "pattern_profile": pattern_prof,
     }
 
 
@@ -2104,8 +2224,19 @@ def build_phase_d_enrichment(
     ov = ensure_route_overrides(state)
     sites_cfg = zone_cfg.get("sites") or {}
     priority_sites = {str(s).lower().strip() for s in (zone_cfg.get("priority_sites") or [])}
-    today_iso = datetime.date.today().isoformat()
+    today_iso = (_SELFTEST_NOW_DT or datetime.datetime.now()).date().isoformat()
     state_dirty = False
+    upcoming_mtgs = _fc.load_upcoming_meetings(profile_dir, now_dt=_SELFTEST_NOW_DT)
+    today_up_mtgs = [m for m in upcoming_mtgs if not m.get("date") or str(m.get("date")) == today_iso]
+    if today_up_mtgs:
+        existing_mtgs = list(state.get("meetings") or [])
+        seen_m = {(str(m.get("title") or "").lower(), str(m.get("time") or "").lower()) for m in existing_mtgs if isinstance(m, dict)}
+        for um in today_up_mtgs:
+            mk = (str(um.get("title") or "").lower(), str(um.get("time") or "").lower())
+            if mk not in seen_m:
+                existing_mtgs.append(um)
+                seen_m.add(mk)
+        state = {**state, "meetings": existing_mtgs}
 
     # Apply persisted next_day_plan.json if its target_date is today (survives 7 PM nightly wipe)
     ndp = load_next_day_plan(profile_dir)
@@ -2361,8 +2492,9 @@ def build_phase_d_enrichment(
     completed_cards.sort(key=lambda c: c.get("completed_at") or "", reverse=True)
     skipped_cards.sort(key=lambda c: (-c["prime_count"], c["site"]))
 
-    # Calibrated Ticket-Implied Likely-Start Forecaster (always computed for provenance + fallback lead)
+    # Calibrated Ticket-Implied & Pattern-Learned Likely-Start Forecaster (always computed for provenance + fallback lead)
     teammate_cov = anchors.get("teammate_site_coverage") or []
+    active_mtg_sites = [str(m.get("site") or "") for m in (anchors.get("meetups") or []) if m.get("site")]
     likely_start_forecast = compute_likely_start_forecast(
         active_pool=active_pool,
         zone_cfg=zone_cfg,
@@ -2371,7 +2503,11 @@ def build_phase_d_enrichment(
         now_dt=now_dt,
         profile_dir=profile_dir,
         route_signals=state.get("route_signals") or [],
+        active_meeting_sites=active_mtg_sites,
     )
+    weather_overlay = _fc.get_weather_overlay(profile_dir, zone_cfg, local_ov, now_dt=now_dt, allow_network=False)
+    season_info = weather_overlay.get("season") or _fc.resolve_season_info(now_dt)
+    phone_support = _fc.build_phone_support_view(profile_dir, zone_cfg, now_dt=now_dt)
 
     # Order active pool: Lead (On-Site > Live Teams Mobility > Start Anchor > Strong Likely-Start Forecast) -> Custom Order -> Prime + Corridor
     custom_order = [str(s) for s in (ov.get("custom_order") or [])]
@@ -2536,7 +2672,21 @@ def build_phase_d_enrichment(
             clock_mins += break_dur
             break2_applied = True
 
-        drive_mins, dist_mi = (0, 0.0) if idx == 0 else estimate_drive(prev_site_name, card["site"], zone_cfg, routing_cfg)
+        if idx == 0:
+            drive_mins, dist_mi = 0, 0.0
+            leg_traffic = {"traffic_delay_mins": 0, "traffic_level": "light", "traffic_note": "Start stop", "source": "start"}
+        else:
+            leg_traffic = _fc.estimate_leg_travel(
+                profile_dir,
+                prev_site_name,
+                card["site"],
+                clock_mins,
+                zone_cfg,
+                routing_cfg=routing_cfg,
+                allow_network=False,
+            )
+            drive_mins = int(leg_traffic["mins"])
+            dist_mi = leg_traffic.get("distance_mi")
 
         # Auto-slot 1-hour flexible Lunch between 11:00 AM and 1:00 PM
         if not lunch_inserted and idx > 0:
@@ -2632,11 +2782,19 @@ def build_phase_d_enrichment(
                 depart_mins = max(depart_mins, meetup_mins + int(routing_cfg.get("meetup_default_mins", 30)))
 
         stop_num = len(today_cards) + 1
+        arr_hr = max(0, min(23, int(arrive_mins) // 60))
+        hr_weather = (weather_overlay.get("by_hour") or {}).get(arr_hr) or (weather_overlay.get("by_hour") or {}).get(str(arr_hr)) or {}
         card.update({
             "stop_number": stop_num,
             "overflow_tomorrow": False,
             "drive_from_prev_mins": drive_mins,
             "distance_from_prev_mi": dist_mi,
+            "traffic_delay_mins": int(leg_traffic.get("traffic_delay_mins") or 0),
+            "traffic_level": str(leg_traffic.get("traffic_level") or "light"),
+            "traffic_note": str(leg_traffic.get("traffic_note") or ""),
+            "travel_source": str(leg_traffic.get("source") or "road_model"),
+            "weather_icon": str(hr_weather.get("icon") or ""),
+            "weather_rain_prob": hr_weather.get("precip_prob"),
             "eta_arrive_mins": arrive_mins,
             "eta_arrive_label": fmt_minutes_12h(arrive_mins),
             "eta_depart_mins": depart_mins,
@@ -2655,6 +2813,12 @@ def build_phase_d_enrichment(
             "is_start_anchor": card["is_start_anchor"],
             "drive_from_prev_mins": drive_mins,
             "distance_from_prev_mi": dist_mi,
+            "traffic_delay_mins": int(leg_traffic.get("traffic_delay_mins") or 0),
+            "traffic_level": str(leg_traffic.get("traffic_level") or "light"),
+            "traffic_note": str(leg_traffic.get("traffic_note") or ""),
+            "travel_source": str(leg_traffic.get("source") or "road_model"),
+            "weather_icon": str(hr_weather.get("icon") or ""),
+            "weather_rain_prob": hr_weather.get("precip_prob"),
             "eta_arrive_label": card["eta_arrive_label"],
             "stay_mins": card["stay_mins"],
             "eta_depart_label": card["eta_depart_label"],
@@ -2942,6 +3106,43 @@ def build_phase_d_enrichment(
         next_site=next_target_site,
         heading_site=heading_site,
     )
+    predicted_start_site = (
+        eff_cur_site
+        or str((live_teams_location or {}).get("site") or "")
+        or str((start_anchor or {}).get("site") or "")
+        or str(likely_start_forecast.get("site") or "")
+        or (today_cards[0]["site"] if today_cards else "")
+    )
+    all_raw_meetings = list(state.get("meetings") or [])
+    seen_all_m = {(str(m.get("title") or "").lower(), str(m.get("time") or "").lower(), str(m.get("date") or "")) for m in all_raw_meetings if isinstance(m, dict)}
+    for um in upcoming_mtgs:
+        mk = (str(um.get("title") or "").lower(), str(um.get("time") or "").lower(), str(um.get("date") or today_iso))
+        if mk not in seen_all_m:
+            all_raw_meetings.append(um)
+            seen_all_m.add(mk)
+    enriched_meetings = _fc.enrich_meetings(
+        all_raw_meetings,
+        start_site=predicted_start_site,
+        zone_cfg=zone_cfg,
+        profile_dir=profile_dir,
+        now_dt=now_dt,
+        find_site_fn=find_site_in_text_ordered,
+        parse_time_fn=parse_time_to_minutes,
+    )
+    start_target_mins = (
+        max(workday_start_mins, now_mins + 15)
+        if (not eff_cur_site and (workday_start_mins - 15) <= now_mins <= workday_end_mins)
+        else workday_start_mins
+    )
+    start_travel_brief = _fc.compute_start_travel_brief(
+        profile_dir,
+        predicted_start_site,
+        start_target_mins,
+        zone_cfg,
+        local_ov,
+        allow_network=False,
+    )
+
     moment_cockpit = _cmt.build_moment_cockpit(
         temporal_copilot=temporal_copilot,
         active_card=active_card_obj,
@@ -2955,6 +3156,9 @@ def build_phase_d_enrichment(
         staged_deliveries=staged_deliveries,
         pending_notes_count=len(pending_notes_list),
         maps_url=maps_url,
+        phone_support=phone_support,
+        weather_overlay=weather_overlay,
+        enriched_meetings=enriched_meetings,
     )
 
     # Plain-English "Why This Start" Provenance Strip
@@ -3050,6 +3254,11 @@ def build_phase_d_enrichment(
             "corridor_morning_check": corridor_check,
             "staged_deliveries": staged_deliveries,
             "meetups": anchors.get("meetups") or [],
+            "enriched_meetings": enriched_meetings,
+            "phone_support": phone_support,
+            "season_info": season_info,
+            "weather_overlay": weather_overlay,
+            "start_travel_brief": start_travel_brief,
             "workday": {
                 "start_label": fmt_minutes_12h(workday_start_mins),
                 "end_label": fmt_minutes_12h(workday_end_mins),
@@ -3084,6 +3293,8 @@ def build_phase_d_enrichment(
             "tomorrow_plan": {
                 "target_date": ndp.get("target_date") or _next_workday_iso(),
                 "start_site": ndp.get("start_site") or "",
+                "start_source": ndp.get("start_source") or "",
+                "start_note": ndp.get("start_note") or "",
                 "pinned_sites": ndp.get("pinned_sites") or [],
             },
             "completed_sites": [
@@ -3314,6 +3525,7 @@ def manage_tomorrow_plan(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
     pinned = list(ndp.get("pinned_sites") or [])
     if action == "set_start":
         ndp["start_site"] = site
+        ndp["start_source"] = "manual"
         if site not in pinned:
             pinned.insert(0, site)
     elif action == "add":
@@ -3466,9 +3678,23 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
         if site not in ov["added_sites"]:
             ov["added_sites"].append(site)
     elif action == "set_current":
+        prev_cur = str(st.get("current_site") or "").strip()
+        prev_depart = ov["departures"].get(prev_cur, "") if prev_cur else ""
+        if prev_cur and prev_cur.lower() != site.lower() and prev_depart:
+            _fc.record_travel_leg(profile_dir, prev_cur, site, prev_depart, now_iso)
         st["current_site"] = site
         ov["heading_site"] = ""
         ov["arrivals"].setdefault(site, now_iso)
+        if not ov.get("first_arrival_site"):
+            ov["first_arrival_site"] = site
+            _fc.record_start_arrival(
+                profile_dir,
+                site,
+                now_iso,
+                planned_site=str(ov.get("start_site") or ""),
+                meeting_sites=[str(m.get("location") or "") for m in (st.get("meetings") or []) if isinstance(m, dict)],
+                now_dt=_SELFTEST_NOW_DT,
+            )
         ov["skipped_sites"] = [s for s in ov["skipped_sites"] if s.lower() != site.lower()]
         ov["completed_sites"].pop(site, None)
     elif action == "heading_to":

@@ -507,6 +507,9 @@ def build_moment_cockpit(
     staged_deliveries: list[dict[str, Any]],
     pending_notes_count: int,
     maps_url: str,
+    phone_support: dict[str, Any] | None = None,
+    weather_overlay: dict[str, Any] | None = None,
+    enriched_meetings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build actionable, in-the-moment headline, 1-tap CTAs, and Right-Now checklist for the current movement state."""
     phase = str(temporal_copilot.get("phase") or "between_stops_move_vs_stay")
@@ -542,6 +545,23 @@ def build_moment_cockpit(
     easy_cnt = len(commitments_view.get("easy_close") or [])
     if easy_cnt and len(right_now) < 3:
         right_now.append({"kind": "easy_close", "text": f"{easy_cnt} easy-close ticket(s) waiting"})
+
+    ps = phone_support or {}
+    if ps.get("enabled") and ps.get("is_our_week"):
+        if ps.get("today_status") == "me":
+            right_now.append({"kind": "phone", "text": "📞 You have Phone Support today"})
+        elif ps.get("today_status") == "up_in_air":
+            right_now.append({"kind": "phone", "text": f"❓ Phone Support ({ps.get('today_key', 'Today')}) still up in the air"})
+
+    wo = weather_overlay or {}
+    r_timing = str(wo.get("rain_jacket_timing") or "")
+    if r_timing in ("start_of_day", "later_on", "all_day"):
+        short_w = "🧥 Rain jacket at start" if r_timing == "start_of_day" else ("🧥 Pack rain jacket (rain later)" if r_timing == "later_on" else "🧥 Rain jacket all day")
+        right_now.append({"kind": "weather", "text": short_w})
+
+    feat_mtg = next((m for m in (enriched_meetings or []) if m.get("is_mandatory")), None)
+    if feat_mtg:
+        right_now.append({"kind": "meeting", "text": f"{feat_mtg.get('theme_badge', '📅 MEETING')}: {feat_mtg.get('title', '')[:32]} ({feat_mtg.get('countdown') or feat_mtg.get('time')})"})
 
     ctas: list[dict[str, str]] = []
     if phase == "onsite_execution" and target_site:
@@ -606,5 +626,5 @@ def build_moment_cockpit(
         "headline": str(temporal_copilot.get("label") or "Field Copilot Active"),
         "subtext": str(temporal_copilot.get("summary") or ""),
         "ctas": ctas[:4],
-        "right_now": right_now[:3],
+        "right_now": right_now[:5],
     }

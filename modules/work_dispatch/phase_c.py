@@ -1049,11 +1049,24 @@ def handle_geofence_event(profile_dir: pathlib.Path, payload: dict[str, Any]) ->
                 "method": match_method,
             })
     elif matched_site:
+        from modules.work_dispatch import field_context as _fc
+
+        last_ev = ov.get("last_location_event") if isinstance(ov.get("last_location_event"), dict) else {}
+        if last_ev.get("event") == "leave" and last_ev.get("site") and last_ev.get("at"):
+            _fc.record_travel_leg(profile_dir, str(last_ev["site"]), matched_site, str(last_ev["at"]), now_iso)
         st["current_site"] = matched_site
         # Phase D / Milestone L: auto-record latest arrival & live location event (site name + time only, zero GPS)
         ov["arrivals"][matched_site] = now_iso
         if not ov.get("first_arrival_site"):
             ov["first_arrival_site"] = matched_site
+            _fc.record_start_arrival(
+                profile_dir,
+                matched_site,
+                now_iso,
+                planned_site=str(ov.get("start_site") or ""),
+                meeting_sites=[str(m.get("location") or "") for m in (st.get("meetings") or []) if isinstance(m, dict)],
+                now_dt=now_dt,
+            )
         ov["last_location_event"] = {
             "site": matched_site,
             "event": "enter",

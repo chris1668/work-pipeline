@@ -781,6 +781,8 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     with _ureq.urlopen(f"http://127.0.0.1:{tport}/", timeout=5) as resp_h:
                         rendered_html = resp_h.read().decode("utf-8")
                     assert "viewport-fit=cover" in rendered_html and "overflow-x:clip" in rendered_html, "Mobile zero-overflow viewport lock missing on Dashboard!"
+                    assert "text-size-adjust:100%" in rendered_html and "font-size:16px!important" in rendered_html, "Mobile text-size-adjust / iOS 16px input guard missing on Dashboard!"
+                    assert ".pd-mode-bar{position:sticky;top:0" not in rendered_html, "Mobile sticky top:0 collision on .pd-mode-bar regressed!"
                     assert "Pin Current View" in rendered_html and "Why This Start:" in rendered_html and "pd-move-vs-stay-vehicle" in rendered_html, "Mobility auto-follow / provenance UI missing!"
                     assert "pd-pin-view-btn" in rendered_html and "pd-start-conflict-banner" in rendered_html and "EventSource" in rendered_html, "Mobility SSE auto-follow UI missing!"
                     assert "Field Copilot" in rendered_html and "wp-theme-toggle" in rendered_html and "pd-moment-ctas" in rendered_html and "pdApplyShorthandChip" in rendered_html, "HOT-20261215-011 Dispatch branding / moment-actionable UI missing!"
@@ -793,8 +795,8 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     with _ureq.urlopen(f"http://127.0.0.1:{tport}/manifest.webmanifest", timeout=5) as resp_man:
                         man_obj = json.loads(resp_man.read().decode("utf-8"))
                     assert man_obj.get("short_name") == "Field Copilot", f"Manifest short_name mismatch: {man_obj}"
-                    assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "minmax(min(100%" in pcu.INSIGHTS_HTML, "Mobile responsive grid missing on Insights!"
-                    assert "viewport-fit=cover" in kbu.KB_STUDIO_HTML and "minmax(min(100%" in kbu.KB_STUDIO_HTML, "Mobile responsive grid missing on KB Studio!"
+                    assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "minmax(min(100%" in pcu.INSIGHTS_HTML and "text-size-adjust:100%" in pcu.INSIGHTS_HTML and "font-size:16px!important" in pcu.INSIGHTS_HTML and 'id="cat-table" class="muted table-wrap"' in pcu.INSIGHTS_HTML, "Mobile responsive grid / text-size-adjust / table-wrap missing on Insights!"
+                    assert "viewport-fit=cover" in kbu.KB_STUDIO_HTML and "minmax(min(100%" in kbu.KB_STUDIO_HTML and "text-size-adjust:100%" in kbu.KB_STUDIO_HTML and "font-size:16px!important" in kbu.KB_STUDIO_HTML, "Mobile responsive grid / text-size-adjust / iOS input guard missing on KB Studio!"
 
                     # (f) HOT-20261215-011: Informative Service Outage Alert enrichment + ack + Moment Cockpit heading_to
                     eng.ingest_payload(prof_ml, {
@@ -818,6 +820,123 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     pd.apply_route_override(prof_ml, {"action": "ack_outage", "outage_id": oa_list[0]["id"]})
                     plan_ack = eng.build_daily_plan(prof_ml, safe_screen=False)
                     assert plan_ack["outage_alerts"][0]["acknowledged"] is True, "Outage acknowledgement failed to persist!"
+
+                    # (g) HOT-20261215-009: Phone Duty Rotation, Tomorrow Start Plan, Pattern Learning, Traffic Calibration, Weather Jacket & Winter Potluck
+                    from modules.work_dispatch import field_context as _fc
+
+                    z_09 = json.loads((prof_ml / "work_dispatch" / "zone_config.json").read_text(encoding="utf-8"))
+                    z_09["phone_support"] = {
+                        "enabled": True,
+                        "my_team": "Zone A",
+                        "team_zones": ["Zone A", "Zone B", "Zone C"],
+                    }
+                    z_09["sites"]["Extension High School"] = {
+                        "aliases": ["extension hs"],
+                        "address": "600 Ext Blvd, Example City, OR",
+                        "cluster_order": 5,
+                        "lat": 44.8920,
+                        "lon": -123.0250,
+                        "zone": "Zone A",
+                        "in_primary_zone": True,
+                    }
+                    (prof_ml / "work_dispatch" / "zone_config.json").write_text(json.dumps(z_09, indent=2), encoding="utf-8")
+
+                    # Clear earlier test overrides & set Tuesday 2026-12-15 07:30 AM (morning peak traffic!)
+                    pd.apply_route_override(prof_ml, {"action": "reset"})
+                    pd.apply_route_override(prof_ml, {"action": "clear_current"})
+                    pd.manage_tomorrow_plan(prof_ml, {"action": "clear"})
+                    pd._SELFTEST_NOW_DT = datetime.datetime(2026, 12, 15, 7, 30, 0)
+
+                    # 1) Phone support chat parsing + tomorrow start ("highschool" normalization)
+                    eng.ingest_payload(prof_ml, {
+                        "tab_id": "teams_web",
+                        "teams_thread": {
+                            "chat_title": "Zone A Field Chat",
+                            "messages": [
+                                {"author": "Coordinator", "time": "7:12 AM", "text": "Our team has phones this week. Pat got volunteered for phones Wednesday, Friday is still up in the air."},
+                                {"author": "Alex Tech", "time": "7:15 AM", "text": "I'll take phones Tuesday today. Also I plan to start at Extension Highschool tomorrow before our WOW meeting."},
+                            ],
+                        },
+                    })
+                    ps_view = _fc.build_phone_support_view(prof_ml, z_09, now_dt=pd._SELFTEST_NOW_DT)
+                    assert ps_view["is_our_week"] is True and ps_view["today_status"] == "me", f"Phone support today status failed: {ps_view}"
+                    day_map = {d["day"]: d for d in ps_view["days"]}
+                    assert day_map["Wed"]["assignee"] == "Pat" and day_map["Wed"]["status"] == "volunteered", day_map["Wed"]
+                    assert day_map["Fri"]["status"] == "up_in_air", day_map["Fri"]
+
+                    ndp_09 = pd.load_next_day_plan(prof_ml)
+                    assert ndp_09["start_site"] == "Extension High School" and ndp_09.get("start_source") == "teams_tomorrow", f"Tomorrow start not saved: {ndp_09}"
+
+                    # 2) Historical start-location pattern learning (3 past Tuesdays at Gateway One School!)
+                    for past_d in ("2026-11-24", "2026-12-01", "2026-12-08"):
+                        _fc.record_start_arrival(
+                            prof_ml,
+                            "Gateway One School",
+                            f"{past_d}T07:05:00",
+                            planned_site="Gateway One School",
+                            meeting_sites=["Central Tech Hub"],
+                            now_dt=pd._SELFTEST_NOW_DT,
+                        )
+                    pat_prof = _fc.compute_start_pattern_profile(prof_ml, z_09, pd._SELFTEST_NOW_DT, active_meeting_sites=["Central Tech Hub"])
+                    assert pat_prof["top_pattern_site"] == "Gateway One School" and pat_prof["plan_accuracy_pct"] == 100, pat_prof
+
+                    # 3) Geofence travel-time calibration + morning peak traffic brief
+                    _fc.record_travel_leg(prof_ml, "Gateway One School", "Feeder Middle School", "2026-12-15T07:35:00", "2026-12-15T07:53:00")
+                    leg_cal = _fc.estimate_leg_travel(prof_ml, "Gateway One School", "Feeder Middle School", 7 * 60 + 40, z_09, allow_network=False)
+                    assert leg_cal["source"] == "calibrated" and leg_cal["mins"] >= 18, leg_cal
+
+                    # 4) Weather rain-jacket timing (start_of_day vs later_on) + Winter season + WOW Winter Potluck
+                    loc_ov_09 = eng.load_local_override(prof_ml)
+                    loc_ov_09["home_coords"] = {"lat": 44.87, "lon": -123.08}
+                    loc_ov_09["mock_weather"] = [
+                        {"hour": h, "temp_f": 41 if h < 10 else 48, "precip_prob": 75 if h < 10 else 10, "precip_in": 0.08 if h < 10 else 0.0, "weather_code": 61 if h < 10 else 2, "wind_mph": 10}
+                        for h in range(7, 18)
+                    ]
+                    eng.save_local_override(prof_ml, loc_ov_09)
+                    w_start = _fc.get_weather_overlay(prof_ml, z_09, loc_ov_09, now_dt=pd._SELFTEST_NOW_DT, allow_network=False)
+                    assert w_start["rain_jacket_timing"] == "start_of_day" and "start of day" in w_start["jacket_summary"].lower(), w_start
+
+                    w_later = _fc.classify_weather_advisory([
+                        {"hour": h, "temp_f": 52, "precip_prob": 10 if h < 14 else 70, "precip_in": 0.0 if h < 14 else 0.05, "weather_code": 2 if h < 14 else 61, "wind_mph": 8}
+                        for h in range(7, 18)
+                    ], now_dt=pd._SELFTEST_NOW_DT)
+                    assert w_later["rain_jacket_timing"] == "later_on" and "2:00 PM" in w_later["jacket_summary"], w_later
+
+                    # 5) Persistent WOW Winter Potluck meeting + HTTP POST endpoints
+                    req_mtg = _ureq.Request(
+                        f"http://127.0.0.1:{tport}/api/route/meeting",
+                        data=json.dumps({
+                            "action": "add",
+                            "title": "WOW Winter Potluck & All-Hands",
+                            "time": "9:00 AM",
+                            "date": "2026-12-16",
+                            "location": "Central Tech Hub",
+                            "notes": "Bring warm crockpot dish",
+                            "mandatory": True,
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with _ureq.urlopen(req_mtg, timeout=5) as r_m:
+                        assert json.loads(r_m.read().decode("utf-8"))["ok"] is True
+
+                    req_ps = _ureq.Request(
+                        f"http://127.0.0.1:{tport}/api/route/phone-support",
+                        data=json.dumps({"action": "set_day", "day": "Fri", "status": "teammate", "assignee": "Sam"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with _ureq.urlopen(req_ps, timeout=5) as r_p:
+                        assert json.loads(r_p.read().decode("utf-8"))["ok"] is True
+
+                    plan_09 = eng.build_daily_plan(prof_ml, safe_screen=False)
+                    pd_09 = plan_09["phase_d"]
+                    assert pd_09["season_info"]["season"] == "winter", pd_09["season_info"]
+                    assert pd_09["weather_overlay"]["rain_jacket_timing"] == "start_of_day", pd_09["weather_overlay"]
+                    assert pd_09["start_travel_brief"]["site"] and pd_09["start_travel_brief"]["traffic_delay_mins"] > 0, pd_09["start_travel_brief"]
+                    assert any(m["theme_kind"] == "winter_potluck" and m["is_tomorrow"] for m in pd_09["enriched_meetings"]), pd_09["enriched_meetings"]
+                    assert any(d["day"] == "Fri" and d["assignee"] == "Sam" for d in pd_09["phone_support"]["days"]), pd_09["phone_support"]
+                    assert "pd-phone-support-card" in rendered_html and "pd-potluck-card" in rendered_html and "pd-weather-strip" in rendered_html and "pdCycleSeason" in rendered_html, "HOT-20261215-009 UI hooks missing!"
                 finally:
                     tsrv.shutdown()
                     tsrv.server_close()

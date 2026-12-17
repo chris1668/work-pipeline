@@ -25,6 +25,39 @@ html[data-wp-theme="daylight"] .pd-moment-hero{background:#ffffff;border-color:#
 .pd-now-pill.kind-prime{background:rgba(248,81,73,.12);border-color:rgba(248,81,73,.38)}
 .pd-now-pill.kind-promise{background:rgba(63,185,80,.12);border-color:rgba(63,185,80,.36)}
 .pd-now-pill.kind-delivery{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.36)}
+.pd-now-pill.kind-phone{background:rgba(245,158,11,.15);border-color:rgba(245,158,11,.45)}
+.pd-now-pill.kind-weather{background:rgba(56,189,248,.16);border-color:rgba(56,189,248,.45)}
+.pd-now-pill.kind-meeting{background:rgba(167,139,250,.18);border-color:rgba(167,139,250,.48)}
+/* Dynamic 4-Season Overlay + Weather Strip + Mandatory/Potluck Spotlight + Phone Duty */
+.pd-season-backdrop{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+header,nav.tabs,main,.pd-outage-wrap{position:relative;z-index:1}
+.pd-season-particle{position:absolute;top:-24px;opacity:.26;font-size:15px;user-select:none;animation:pdSeasonFall linear infinite}
+@keyframes pdSeasonFall{0%{transform:translateY(-20px) rotate(0deg);opacity:0}15%{opacity:.28}85%{opacity:.22}100%{transform:translateY(105vh) rotate(240deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.pd-season-particle{animation:none;display:none}}
+html[data-season="winter"] header{border-bottom-color:rgba(125,211,252,.45);box-shadow:0 4px 20px rgba(56,189,248,.09)}
+html[data-season="spring"] header{border-bottom-color:rgba(110,231,183,.45);box-shadow:0 4px 20px rgba(16,185,129,.08)}
+html[data-season="summer"] header{border-bottom-color:rgba(251,191,36,.45);box-shadow:0 4px 20px rgba(245,158,11,.08)}
+html[data-season="autumn"] header{border-bottom-color:rgba(251,146,60,.45);box-shadow:0 4px 20px rgba(249,115,22,.09)}
+.pd-weather-strip{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:linear-gradient(135deg,rgba(14,28,54,.92),rgba(20,42,74,.88));border:1px solid rgba(56,189,248,.32);border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:0.83rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.pd-weather-strip.jacket-urgent{border-color:rgba(245,158,11,.55);background:linear-gradient(135deg,rgba(28,32,54,.94),rgba(42,36,24,.88))}
+.pd-weather-win{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:0.76rem}
+.pd-weather-win.rain{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.13)}
+.pd-potluck-card{position:relative;overflow:hidden;border-radius:12px;padding:13px 15px;margin-bottom:12px;border:1px solid rgba(125,211,252,.45);background:linear-gradient(135deg,#0f203d 0%,#182d4f 52%,#1d2542 100%);box-shadow:0 6px 24px rgba(15,32,61,.35)}
+.pd-potluck-card.autumn_harvest{border-color:rgba(251,146,60,.5);background:linear-gradient(135deg,#2b1710 0%,#3a1f14 55%,#261a14 100%)}
+.pd-potluck-card.spring_gathering{border-color:rgba(110,231,183,.5);background:linear-gradient(135deg,#0f2922 0%,#173930 55%,#142a2e 100%)}
+.pd-potluck-card.summer_social{border-color:rgba(251,191,36,.5);background:linear-gradient(135deg,#2b210e 0%,#3b2d12 55%,#1c2438 100%)}
+.pd-potluck-card.mandatory_all_hands{border-color:rgba(167,139,250,.55);background:linear-gradient(135deg,#171936 0%,#22254d 100%)}
+.pd-potluck-art{width:76px;height:76px;flex-shrink:0;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center}
+.pd-phone-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+@media(max-width:640px){.pd-phone-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pd-phone-day{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 7px;text-align:center;cursor:pointer;font-size:0.77rem;min-width:0}
+.pd-phone-day.today{border-color:var(--accent);box-shadow:0 0 0 1px rgba(56,189,248,.35)}
+.pd-phone-day.status-me{background:rgba(245,158,11,.15);border-color:rgba(245,158,11,.55)}
+.pd-phone-day.status-up_in_air{border-style:dashed;border-color:rgba(248,81,73,.48);background:rgba(248,81,73,.07)}
+.pd-phone-day.status-teammate,.pd-phone-day.status-volunteered{background:rgba(63,185,80,.10);border-color:rgba(63,185,80,.4)}
+.pd-traffic-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;background:rgba(63,185,80,.14);color:#86efac;border:1px solid rgba(63,185,80,.35)}
+.pd-traffic-pill.moderate{background:rgba(245,158,11,.15);color:#fcd34d;border-color:rgba(245,158,11,.45)}
+.pd-traffic-pill.heavy{background:rgba(248,81,73,.16);color:#fca5a5;border-color:rgba(248,81,73,.45)}
 .pd-chip-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;padding-left:28px}
 .pd-chip-btn{background:rgba(56,189,248,.09);color:var(--text);border:1px solid rgba(56,189,248,.28);border-radius:999px;padding:2px 8px;font-size:0.72rem;cursor:pointer}
 .pd-chip-btn:hover{border-color:var(--accent);background:rgba(56,189,248,.2)}
@@ -43,7 +76,7 @@ html[data-wp-theme="daylight"] .pd-moment-hero{background:#ffffff;border-color:#
 .pd-provenance-strip.forecast{background:rgba(163,113,247,.09);border-color:rgba(163,113,247,.42)}
 .pd-pin-btn.pinned{background:rgba(210,153,34,.22);border-color:var(--warn);color:#f2cc60;font-weight:700}
 .pd-picker-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #262c36;min-width:0}
-.pd-picker-row input[type=text]{flex:1;min-width:160px;max-width:320px;padding:5px 8px;font-size:0.83rem}
+.pd-picker-row input[type=text]{flex:1;min-width:min(100%,160px);max-width:100%;padding:5px 8px;font-size:0.83rem}
 .pd-alert-banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);border-radius:10px;padding:9px 12px;margin-bottom:10px;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .pd-alert-banner.tight{background:rgba(210,153,34,.14);border-color:var(--warn)}
 .pd-alert-banner.info{background:rgba(88,166,255,.11);border-color:var(--accent)}
@@ -104,11 +137,12 @@ html[data-wp-theme="daylight"] .pd-moment-hero{background:#ffffff;border-color:#
 @media(max-width:640px){
   header{padding:10px 12px}
   main{padding:10px 10px 44px}
-  .pd-mode-bar{position:sticky;top:0;z-index:25;padding:6px 8px;backdrop-filter:blur(6px)}
+  .pd-mode-bar{position:static;top:auto;padding:6px 8px}
   .pd-mode-btn{padding:8px 10px;font-size:0.8rem;min-height:36px}
   .pd-mini-btn{padding:6px 10px;font-size:0.78rem;min-height:34px}
   .pd-tl-step{min-width:154px}
   .pd-room-done-bar,.pd-chip-bar{padding-left:0!important}
+  input[type=text],input[type=search],select,textarea{font-size:16px!important;max-width:100%}
 }
 
 """
@@ -118,7 +152,7 @@ PHASE_D_PANE_HTML = r"""
     <!-- Phase E + HOT-20261215-011: Moment-Adaptive Action Cockpit -->
     <div id="pd-temporal-hero" class="pd-moment-hero">
       <div class="row" style="align-items:flex-start">
-        <div style="flex:1;min-width:240px">
+        <div style="flex:1;min-width:min(100%,240px)">
           <div>
             <span id="pd-temporal-badge" class="badge ok">🚀 FIELD COPILOT</span>
             <span id="pd-temporal-summary" style="margin-left:8px;font-size:0.88rem">Adaptive field assistant ready.</span>
@@ -133,6 +167,8 @@ PHASE_D_PANE_HTML = r"""
         </div>
       </div>
     </div>
+
+    <div id="pd-weather-strip" class="pd-weather-strip" style="display:none"></div>
 
     <!-- 1. Zero-Scroll Field Mode Switcher + Breaks/Lunch Strip -->
     <div class="pd-mode-bar">
@@ -179,6 +215,7 @@ PHASE_D_PANE_HTML = r"""
 
     <div id="pd-start-conflict-banner"></div>
     <div id="pd-start-provenance"></div>
+    <div id="pd-tomorrow-banner"></div>
     <div id="pd-schedule-alerts"></div>
     <div id="pd-directive-banner"></div>
 
@@ -186,6 +223,7 @@ PHASE_D_PANE_HTML = r"""
     <div id="pd-view-vehicle" class="pd-view active">
       <div id="pd-move-vs-stay-vehicle"></div>
       <div id="pd-before-leave"></div>
+      <div id="pd-meetings-spotlight"></div>
 
       <div class="card" style="padding:10px 13px">
         <div class="row" style="margin-bottom:5px">
@@ -214,6 +252,20 @@ PHASE_D_PANE_HTML = r"""
           </div>
         </div>
         <div>
+          <div class="card" id="pd-phone-support-card" style="display:none">
+            <div class="row" style="margin-bottom:4px">
+              <div>
+                <strong>📞 Phone Support Rotation</strong>
+                <span id="pd-phone-week-badge" class="badge P2" style="margin-left:4px"></span>
+              </div>
+              <div class="row" style="gap:4px">
+                <select id="pd-phone-zone-select" style="font-size:0.75rem;padding:2px 6px;border-radius:6px;background:var(--card);color:var(--text);border:1px solid var(--border)" onchange="pdPhoneSetWeek(this.value)"></select>
+              </div>
+            </div>
+            <div id="pd-phone-summary" class="muted" style="font-size:0.81rem"></div>
+            <div id="pd-phone-grid" class="pd-phone-grid"></div>
+            <div id="pd-phone-actions" class="row" style="margin-top:8px;gap:5px;justify-content:flex-start"></div>
+          </div>
           <div class="card" id="pd-corridor-check-card" style="display:none">
             <div class="row" style="margin-bottom:4px">
               <strong>🧭 Corridor Morning Check &amp; Coverage</strong>
@@ -384,6 +436,121 @@ window.__pdSseConnected = false;
 window.__pdLastInteractAt = 0;
 window.__pdPendingPayload = null;
 window.__pdPendingFlushTimer = null;
+window.__pdPhoneSelectedDay = '';
+
+function pdResolveSeasonSlug(serverSeason) {
+  let ov = '';
+  try { ov = localStorage.getItem('wp_season_override') || ''; } catch (e) {}
+  if (ov === 'off') return 'off';
+  if (['winter', 'spring', 'summer', 'autumn'].includes(ov)) return ov;
+  if (serverSeason && ['winter', 'spring', 'summer', 'autumn'].includes(serverSeason)) return serverSeason;
+  const m = new Date().getMonth() + 1;
+  if (m === 12 || m <= 2) return 'winter';
+  if (m <= 5) return 'spring';
+  if (m <= 8) return 'summer';
+  return 'autumn';
+}
+
+function pdApplySeasonOverlay(serverSeason) {
+  let ov = '';
+  try { ov = localStorage.getItem('wp_season_override') || ''; } catch (e) {}
+  const slug = pdResolveSeasonSlug(serverSeason);
+  const icons = { winter: '❄️', spring: '🌸', summer: '☀️', autumn: '🍂', off: '🚫' };
+  const labels = { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn', off: 'Off' };
+  if (slug === 'off') {
+    delete document.documentElement.dataset.season;
+  } else {
+    document.documentElement.dataset.season = slug;
+  }
+  const btn = document.getElementById('season-btn');
+  if (btn) {
+    const modeTag = ov ? (ov === 'off' ? 'Off' : labels[slug]) : ('Auto (' + labels[slug] + ')');
+    btn.textContent = (icons[slug] || '❄️') + ' Season: ' + modeTag;
+  }
+  const bd = document.getElementById('pd-season-backdrop');
+  if (bd && bd.dataset.renderedSeason !== slug) {
+    bd.dataset.renderedSeason = slug;
+    if (slug === 'off' || slug === 'summer') {
+      bd.innerHTML = '';
+    } else {
+      const glyph = slug === 'winter' ? '❄' : (slug === 'spring' ? '🌸' : '🍂');
+      const parts = [];
+      for (let i = 0; i < 12; i++) {
+        const left = ((i * 8.3 + (i % 3) * 2.5) % 96).toFixed(1);
+        const dur = (14 + (i % 5) * 3.5).toFixed(1);
+        const delay = (-(i * 1.9)).toFixed(1);
+        parts.push(`<span class="pd-season-particle" style="left:${left}%;animation-duration:${dur}s;animation-delay:${delay}s">${glyph}</span>`);
+      }
+      bd.innerHTML = parts.join('');
+    }
+  }
+}
+
+function pdCycleSeason() {
+  const order = ['', 'winter', 'spring', 'summer', 'autumn', 'off'];
+  let cur = '';
+  try { cur = localStorage.getItem('wp_season_override') || ''; } catch (e) {}
+  const nxt = order[(order.indexOf(cur) + 1) % order.length];
+  try { localStorage.setItem('wp_season_override', nxt); } catch (e) {}
+  const srvSeason = (typeof STATE !== 'undefined' && STATE && STATE.phase_d && STATE.phase_d.season_info) ? STATE.phase_d.season_info.season : '';
+  pdApplySeasonOverlay(srvSeason);
+}
+
+async function pdRefreshWeather() {
+  try {
+    await fetch('/api/weather?refresh=1');
+    await loadState();
+  } catch (e) {}
+}
+
+async function pdPhoneSetWeek(zoneName) {
+  if (!zoneName) return;
+  const res = await pdPostJson('/api/route/phone-support', { action: 'set_week', active_zone: zoneName });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  await loadState();
+}
+
+async function pdPhoneSetDay(dayKey, status, promptTeammate) {
+  let assignee = '';
+  if (promptTeammate) {
+    const who = prompt('Who is covering phones on ' + dayKey + '? (Leave blank to mark Up in the Air):', '');
+    if (who === null) return;
+    assignee = who.trim();
+    if (!assignee) status = 'up_in_air';
+  }
+  const res = await pdPostJson('/api/route/phone-support', { action: 'set_day', day: dayKey, status: status, assignee: assignee });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  await loadState();
+}
+
+async function pdAddMeetingPrompt() {
+  const title = prompt('Meeting title (e.g., Team Potluck, All-Hands):', 'Team All-Hands');
+  if (!title || !title.trim()) return;
+  const timeStr = prompt('Start time (e.g., 9:00 AM):', '9:00 AM');
+  if (timeStr === null) return;
+  const when = prompt('Date (YYYY-MM-DD, or leave blank for today):', '');
+  if (when === null) return;
+  const loc = prompt('Campus / Location (e.g., Main Office, North High School):', 'Main Office - Tech Center');
+  if (loc === null) return;
+  const notes = prompt('Notes / What to bring (optional):', '');
+  if (notes === null) return;
+  const res = await pdPostJson('/api/route/meeting', {
+    action: 'add',
+    title: title.trim(),
+    time: (timeStr || '9:00 AM').trim(),
+    date: (when || '').trim(),
+    location: (loc || '').trim(),
+    notes: (notes || '').trim(),
+    mandatory: true
+  });
+  if (res && res.ok === false && res.error) { alert(res.error); return; }
+  await loadState();
+}
+
+async function pdDeleteMeeting(id) {
+  await pdPostJson('/api/route/meeting', { action: 'delete', id: id });
+  await loadState();
+}
 
 function pdAttr(s) {
   return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -783,6 +950,41 @@ function renderPhaseD(data) {
   const cPill = document.getElementById('pd-commitments-pill');
   const mCtas = document.getElementById('pd-moment-ctas');
   const rNow = document.getElementById('pd-right-now-strip');
+  const seaInf = pd.season_info || {};
+  pdApplySeasonOverlay(seaInf.season || '');
+
+  // Weather & Rain-Jacket Advisory Strip
+  const wBox = document.getElementById('pd-weather-strip');
+  const wObj = pd.weather_overlay || {};
+  if (wBox) {
+    if (wObj.available) {
+      const needJacket = ['start_of_day', 'later_on', 'all_day'].includes(wObj.rain_jacket_timing);
+      wBox.style.display = 'flex';
+      wBox.className = 'pd-weather-strip' + (needJacket ? ' jacket-urgent' : '');
+      const winsHtml = (wObj.windows || []).map(w =>
+        `<span class="pd-weather-win ${w.rain_likely ? 'rain' : ''}">${esc(w.icon || '🌤️')} <strong>${esc((w.label || '').split(' ')[0])}:</strong> ${esc(w.temp_range)} (${w.max_prob || 0}%)</span>`
+      ).join('');
+      wBox.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span class="badge ${needJacket ? 'warn' : 'ok'}">${esc(wObj.current_icon || '🌤️')} ${wObj.current_temp_f ?? '--'}°F ${esc(wObj.current_condition || '')} (H:${wObj.high_f ?? '--'}° / L:${wObj.low_f ?? '--'}°)</span>
+          <strong>${esc(wObj.jacket_summary || '')}</strong>
+          ${wObj.layer_advisory ? `<span class="muted">${esc(wObj.layer_advisory)}</span>` : ''}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">
+          ${winsHtml}
+          <button type="button" class="pd-mini-btn" onclick="pdRefreshWeather()" title="Refresh hourly forecast">↻</button>
+        </div>`;
+    } else {
+      wBox.style.display = 'flex';
+      wBox.className = 'pd-weather-strip';
+      wBox.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span class="badge P2">${esc(seaInf.icon || '🌤️')} ${esc(seaInf.label || 'Seasonal Mode')}</span>
+          <span class="muted">${esc(wObj.jacket_summary || 'Forecast not fetched yet — tap Sync Weather for rain-jacket & hourly planning.')}</span>
+        </div>
+        <button type="button" class="pd-mini-btn" onclick="pdRefreshWeather()">🌤️ Sync Weather</button>`;
+    }
+  }
   if (tBadge && tc.label) tBadge.textContent = tc.label;
   if (tSum && tc.summary) tSum.textContent = tc.summary;
   if (mCtas) {
@@ -901,22 +1103,32 @@ function renderPhaseD(data) {
     }
   }
 
-  // Plain-English "Why This Start" Provenance Strip (Live Geofence Auto-Update / Teams Confirmed / Ticket-Implied Forecast)
+  // Plain-English "Why This Start" Provenance Strip + Travel & Traffic Analysis
   const provBox = document.getElementById('pd-start-provenance');
   if (provBox) {
     const sp = pd.start_provenance || {};
+    const tb = pd.start_travel_brief || {};
+    const patProf = (pd.likely_start_forecast && pd.likely_start_forecast.pattern_profile) || {};
     if (sp && sp.site && sp.detail) {
       const stripCls = sp.source_kind === 'geofence_arrival' ? 'geofence' : (sp.source_kind === 'ticket_implied' ? 'forecast' : '');
       const badgeCls = sp.source_kind === 'geofence_arrival' ? 'ok' : (sp.source_kind === 'geofence_conflict' ? 'P0' : 'P2');
       const altPills = (sp.alternates || []).slice(0, 2).map(alt =>
         `<button class="pd-mini-btn" data-site="${pdAttr(alt)}" onclick="pdRouteAction('set_start', this.dataset.site)" title="Switch start site to ${pdAttr(alt)}">↳ ${esc(alt)}</button>`
       ).join('');
+      const trafficHtml = (tb && tb.site) ? `
+        <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:0.8rem">
+          <span class="pd-traffic-pill ${esc(tb.traffic_level || 'light')}">🚗 ${esc(tb.summary_text || '')}</span>
+          <span class="muted">${esc(tb.traffic_note || '')}${patProf.plan_accuracy_pct != null ? ' • Plan-to-actual match: ' + patProf.plan_accuracy_pct + '%' : ''}</span>
+        </div>` : '';
       provBox.innerHTML = `
         <div class="pd-provenance-strip ${stripCls}">
-          <div>
-            <strong>Why This Start:</strong>
-            <span class="badge ${badgeCls}" style="margin-left:6px">${esc(sp.badge || 'START')}</span>
-            <span style="margin-left:6px">${esc(sp.detail)}</span>
+          <div style="flex:1;min-width:220px">
+            <div>
+              <strong>Why This Start:</strong>
+              <span class="badge ${badgeCls}" style="margin-left:6px">${esc(sp.badge || 'START')}</span>
+              <span style="margin-left:6px">${esc(sp.detail)}</span>
+            </div>
+            ${trafficHtml}
           </div>
           <div class="row" style="gap:6px">
             ${sp.source_kind === 'ticket_implied' ? `<button class="pd-mini-btn ok" data-site="${pdAttr(sp.site)}" onclick="pdRouteAction('confirm_likely_start', this.dataset.site)">✓ Confirm</button>` : ''}
@@ -926,6 +1138,28 @@ function renderPhaseD(data) {
         </div>`;
     } else {
       provBox.innerHTML = '';
+    }
+  }
+
+  // Persistent Tomorrow Start Banner (surfaces "start at X tomorrow" right on Overview)
+  const tmwBox = document.getElementById('pd-tomorrow-banner');
+  if (tmwBox) {
+    const tp = pd.tomorrow_plan || {};
+    if (tp.start_site) {
+      const srcTxt = tp.start_source === 'teams_tomorrow' ? 'from your Teams chat' : 'pinned plan';
+      tmwBox.innerHTML = `
+        <div class="pd-alert-banner info" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:7px 12px">
+          <div>
+            <span class="badge P2">🌅 TOMORROW (${esc(tp.target_date || '')})</span>
+            <strong style="margin-left:6px">Planned Start: ${esc(tp.start_site)}</strong>
+            <span class="muted" style="margin-left:6px">(${esc(srcTxt)})${tp.start_note ? ' — ' + esc(tp.start_note) : ''}</span>
+          </div>
+          <div class="row" style="gap:5px">
+            <button class="pd-mini-btn" onclick="pdSwitchMode('eod', true)">Edit Tomorrow Plan</button>
+          </div>
+        </div>`;
+    } else {
+      tmwBox.innerHTML = '';
     }
   }
 
@@ -1002,6 +1236,63 @@ function renderPhaseD(data) {
       </div>` : '';
   }
 
+  // Mandatory & Featured Seasonal Meetings Spotlight (WOW / Winter Potluck / All-Hands)
+  const spotBox = document.getElementById('pd-meetings-spotlight');
+  if (spotBox) {
+    const emList = pd.enriched_meetings || [];
+    const featured = emList.filter(m => m.is_mandatory || m.is_potluck);
+    const winterPotluckSvg = `<svg viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+      <circle cx="40" cy="40" r="36" fill="rgba(56,189,248,0.12)" stroke="rgba(125,211,252,0.35)" stroke-width="1.5"/>
+      <polygon points="22,48 31,26 40,48" fill="#10b981" opacity="0.85"/>
+      <polygon points="40,50 51,22 62,50" fill="#059669" opacity="0.9"/>
+      <rect x="24" y="47" width="32" height="16" rx="5" fill="#d97706" stroke="#fde68a" stroke-width="1.5"/>
+      <path d="M22 47 H58" stroke="#fef3c7" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M33 40 Q35 35 33 31 M41 39 Q43 34 41 30 M48 40 Q50 35 48 31" fill="none" stroke="#bae6fd" stroke-width="1.8" stroke-linecap="round"/>
+      <text x="14" y="22" fill="#e0f2fe" font-size="11">❄</text>
+      <text x="58" y="20" fill="#e0f2fe" font-size="10">❄</text>
+    </svg>`;
+    const mandatorySvg = `<svg viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+      <circle cx="40" cy="40" r="36" fill="rgba(167,139,250,0.14)" stroke="rgba(167,139,250,0.45)" stroke-width="1.5"/>
+      <rect x="18" y="24" width="44" height="36" rx="6" fill="#1e293b" stroke="#a78bfa" stroke-width="2"/>
+      <path d="M18 34 H62 M30 19 V27 M50 19 V27" stroke="#c4b5fd" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="40" cy="47" r="7" fill="#f59e0b"/>
+    </svg>`;
+    if (featured.length) {
+      spotBox.innerHTML = featured.map(m => {
+        const svgArt = m.is_potluck ? winterPotluckSvg : mandatorySvg;
+        const travelTxt = m.drive_from_start_mins === 0
+          ? `📍 Right at your start (${m.start_site})`
+          : (m.drive_from_start_mins != null
+            ? `🚗 ~${m.drive_from_start_mins}m from ${m.start_site}${m.leave_start_by_label ? ' • Leave by ' + m.leave_start_by_label : ''}`
+            : '');
+        return `
+          <div class="pd-potluck-card ${esc(m.theme_kind || '')}">
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+              <div class="pd-potluck-art">${svgArt}</div>
+              <div style="flex:1;min-width:220px">
+                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px">
+                  <span class="badge ${m.is_potluck ? 'P2' : 'warn'}">${esc(m.theme_badge || 'MANDATORY')}</span>
+                  ${m.countdown ? `<span class="badge ok">${esc(m.countdown)}</span>` : ''}
+                  <span class="pill">🕒 ${esc(m.time || '')}${m.site ? ' @ ' + esc(m.site) : (m.location ? ' @ ' + esc(m.location) : '')}</span>
+                </div>
+                <div style="font-size:1.03rem;font-weight:800">${esc(m.title)}</div>
+                <div class="muted" style="margin-top:3px">
+                  ${travelTxt ? `<span>${esc(travelTxt)}</span>` : ''}
+                  ${m.notes ? ` • 🍲 <strong>Note:</strong> ${esc(m.notes)}` : ''}
+                </div>
+              </div>
+              <div class="row" style="gap:5px">
+                ${m.site ? `<button type="button" class="pd-mini-btn" data-site="${pdAttr(m.site)}" onclick="pdSelectSite(this.dataset.site, true)">Open Site</button>` : ''}
+                ${String(m.id || '').startsWith('upm-') ? `<button type="button" class="pd-mini-btn bad" data-mid="${pdAttr(m.id)}" onclick="pdDeleteMeeting(this.dataset.mid)">×</button>` : ''}
+              </div>
+            </div>
+          </div>`;
+      }).join('') + `<div style="text-align:right;margin:-6px 0 8px"><button type="button" class="pd-mini-btn" onclick="pdAddMeetingPrompt()">+ Pin Upcoming Meeting / Potluck</button></div>`;
+    } else {
+      spotBox.innerHTML = `<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button type="button" class="pd-mini-btn" onclick="pdAddMeetingPrompt()">+ Pin WOW / Mandatory Meeting</button></div>`;
+    }
+  }
+
   const tlEl = document.getElementById('pd-timeline');
   const tlMeta = document.getElementById('pd-timeline-meta');
   const tl = pd.timeline || [];
@@ -1026,7 +1317,7 @@ function renderPhaseD(data) {
             </div>`;
         }
         const arrow = idx > 0
-          ? `<div class="pd-tl-arrow"><div>🚗 ${s.drive_from_prev_mins}m</div><div>${s.distance_from_prev_mi != null ? s.distance_from_prev_mi + ' mi' : ''}</div><div>→</div></div>`
+          ? `<div class="pd-tl-arrow" title="${pdAttr(s.traffic_note || '')}"><div>🚗 ${s.drive_from_prev_mins}m${s.traffic_delay_mins ? ' (+' + s.traffic_delay_mins + 'm)' : ''}</div><div>${s.distance_from_prev_mi != null ? s.distance_from_prev_mi + ' mi' : ''}</div><div>→</div></div>`
           : '';
         const cls = [
           'pd-tl-step',
@@ -1038,10 +1329,11 @@ function renderPhaseD(data) {
         const tag = s.is_current_site
           ? '<span class="badge ok">ON SITE</span>'
           : (s.is_start_anchor ? '<span class="badge P2">START</span>' : `<span class="badge pd-status-flexible">#${s.stop_number}</span>`);
+        const wChip = s.weather_icon ? `<span class="muted" style="font-size:0.74rem;margin-left:auto">${esc(s.weather_icon)} ${s.weather_rain_prob != null ? s.weather_rain_prob + '%' : ''}</span>` : '';
         const primeHtml = (s.prime_badges || []).length ? `<div style="margin-top:4px">${pdRenderPrimeBadges(s.prime_badges.slice(0,2))}</div>` : '';
         return `${arrow}
           <div class="${cls}" data-site="${pdAttr(s.site)}" onclick="pdSelectSite(this.dataset.site, true)">
-            <div class="row" style="gap:4px">${tag}<span class="muted">${esc(s.eta_arrive_label)}–${esc(s.eta_depart_label)}</span></div>
+            <div class="row" style="gap:4px">${tag}<span class="muted">${esc(s.eta_arrive_label)}–${esc(s.eta_depart_label)}</span>${wChip}</div>
             <div style="font-weight:700;margin-top:4px;font-size:0.88rem">${esc(s.site)}</div>
             <div class="muted" style="margin-top:2px">~${s.stay_mins}m • ${s.open_count} open</div>
             ${primeHtml}
@@ -1113,6 +1405,53 @@ function renderPhaseD(data) {
           <button class="pd-mini-btn bad" data-site="${pdAttr(c.site)}" onclick="pdRouteAction('skip', this.dataset.site)">Skip</button>
         </div>
       </div>`).join('') : '<div class="muted">No stops remaining today.</div>';
+  }
+
+  // Phone Support Weekly Rotation & Daily Coverage Card
+  const psCard = document.getElementById('pd-phone-support-card');
+  const ps = pd.phone_support || {};
+  if (psCard && ps.enabled) {
+    psCard.style.display = 'block';
+    const wBadge = document.getElementById('pd-phone-week-badge');
+    const zSel = document.getElementById('pd-phone-zone-select');
+    const pSum = document.getElementById('pd-phone-summary');
+    const pGrid = document.getElementById('pd-phone-grid');
+    const pAct = document.getElementById('pd-phone-actions');
+    if (wBadge) {
+      wBadge.className = 'badge ' + (ps.is_our_week ? 'warn' : 'pd-status-flexible');
+      wBadge.textContent = ps.is_our_week ? ('OUR WEEK • ' + (ps.active_zone || '')) : (ps.active_zone || 'Other Zone');
+    }
+    if (zSel) {
+      const zOpts = ps.team_zones || [ps.active_zone || 'Primary Zone'];
+      zSel.innerHTML = zOpts.map(z => `<option value="${pdAttr(z)}" ${z === ps.active_zone ? 'selected' : ''}>${esc(z)}</option>`).join('');
+    }
+    const selDay = window.__pdPhoneSelectedDay || ps.today_key || 'Mon';
+    if (pSum) {
+      const unres = (ps.unresolved_days || []).length;
+      pSum.textContent = ps.is_our_week
+        ? `Week of ${ps.week_start || ''} • Today (${ps.today_key}): ${ps.today_assignee || (ps.today_status === 'up_in_air' ? 'Up in the air' : ps.today_status)}` + (unres ? ` • ${unres} day(s) open` : '')
+        : `Another zone (${ps.active_zone}) has phone duty this week.`;
+    }
+    if (pGrid) {
+      pGrid.innerHTML = (ps.days || []).map(d => {
+        const icon = d.status === 'me' ? '🙋' : (d.status === 'volunteered' ? '🎲' : (d.status === 'teammate' ? '👤' : '❓'));
+        const who = d.status === 'me' ? 'Me' : (d.assignee || 'Up in air');
+        return `
+          <div class="pd-phone-day ${d.is_today ? 'today' : ''} status-${esc(d.status)}" style="${d.day === selDay ? 'outline:2px solid var(--accent)' : ''}" data-day="${pdAttr(d.day)}" onclick="window.__pdPhoneSelectedDay=this.dataset.day;renderPhaseD(STATE)">
+            <div style="font-weight:700">${esc(d.day)}${d.is_today ? ' •' : ''}</div>
+            <div style="margin-top:2px">${icon} ${esc(who)}</div>
+          </div>`;
+      }).join('');
+    }
+    if (pAct) {
+      pAct.innerHTML = `
+        <span class="muted" style="font-size:0.75rem">${esc(selDay)}:</span>
+        <button type="button" class="pd-mini-btn ok" data-day="${pdAttr(selDay)}" onclick="pdPhoneSetDay(this.dataset.day, 'me', false)">🙋 I'll Take</button>
+        <button type="button" class="pd-mini-btn" data-day="${pdAttr(selDay)}" onclick="pdPhoneSetDay(this.dataset.day, 'volunteered', true)">👤 Teammate / Volunteered</button>
+        <button type="button" class="pd-mini-btn warn" data-day="${pdAttr(selDay)}" onclick="pdPhoneSetDay(this.dataset.day, 'up_in_air', false)">❓ Up in Air</button>`;
+    }
+  } else if (psCard) {
+    psCard.style.display = 'none';
   }
 
   // Corridor Morning Check & Teammate Site Coverage

@@ -20,6 +20,7 @@ from modules.work_dispatch import phase_c_ui as pcu
 from modules.work_dispatch import phase_d as pd
 from modules.work_dispatch import phase_d_ui as pdu
 from modules.work_dispatch import commitments as cmt
+from modules.work_dispatch import field_context as fc
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -98,8 +99,9 @@ _DASHBOARD_HTML_TMPL = r'''<!DOCTYPE html>
 <style>
 :root{--bg:#0a1224;--panel:#121e36;--card:#182746;--border:#243554;--text:#f8fafc;--muted:#94a3b8;--accent:#38bdf8;--accent-2:#2dd4bf;--ok:#3fb950;--warn:#f59e0b;--bad:#f85149}
 *{box-sizing:border-box}
-html,body{max-width:100%;overflow-x:clip}
-body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+html{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{max-width:100%;overflow-x:clip;margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+img,video,canvas,iframe,svg{max-width:100%}
 header{padding:11px 16px;background:linear-gradient(135deg,#0f1a33 0%,#162647 100%);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 html[data-wp-theme="daylight"] header{background:linear-gradient(135deg,#e0f2fe 0%,#f8fafc 100%);border-bottom-color:#cbd5e1}
 .fc-brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}
@@ -148,9 +150,16 @@ input[type=text],textarea{width:100%;max-width:100%;background:#080e1d;color:var
 pre.box{background:#080e1d;border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.86rem;overflow:auto;max-width:100%}
 .pill-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .pill{background:#182746;border:1px solid var(--border);padding:3px 9px;border-radius:14px;font-size:0.79rem;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:680px){
+  nav.tabs{padding:8px 10px 0}
+  .tab-btn{min-height:36px;padding:6px 10px;font-size:0.81rem}
+  .pd-outage-wrap{width:calc(100% - 20px)}
+  input[type=text],input[type=search],input[type=date],select,textarea{font-size:16px!important;max-width:100%}
+}
 </style>
 </head>
 <body>
+<div id="pd-season-backdrop" class="pd-season-backdrop" aria-hidden="true"></div>
 <header>
   <div class="fc-brand-lockup">
     <span class="fc-emblem" aria-hidden="true">__FIELD_SVG__</span>
@@ -160,6 +169,7 @@ pre.box{background:#080e1d;border:1px solid var(--border);border-radius:8px;padd
     </div>
   </div>
   <div class="row">
+    <button class="btn" id="season-btn" onclick="if(typeof pdCycleSeason==='function')pdCycleSeason()" title="Dynamic seasonal overlay (cycles Auto / Winter / Spring / Summer / Autumn / Off)">❄️ Season: Auto</button>
     <button class="btn" id="safe-btn" onclick="toggleSafe()">Safe Screen: ON</button>
     <button class="btn" id="summer-btn" onclick="toggleSummerMode()">Summer Mode: OFF</button>
     <a class="btn primary" id="maps-link" href="#" target="_blank" style="display:none">🗺️ Route Maps</a>
@@ -781,6 +791,15 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
             if self.path == "/api/commitments":
                 self._send_json(200, {"ok": True, "ledger": cmt.load_ledger(profile_dir)})
                 return
+            if route == "/api/weather":
+                force_net = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                z_cfg = eng.load_zone_config(profile_dir)
+                l_ov = eng.load_local_override(profile_dir)
+                w_data = fc.get_weather_overlay(profile_dir, z_cfg, l_ov, allow_network=force_net)
+                if force_net:
+                    eng.notify_state_changed()
+                self._send_json(200, {"ok": True, "weather": w_data})
+                return
             if self.path == "/api/health":
                 self._send_json(200, {"ok": True, "host": host, "port": port, "code_sha": _LIVE_CODE_SHA})
                 return
@@ -907,6 +926,16 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self._send_json(200, pd.save_voice_profile(profile_dir, str(body.get("voice_style", "")), str(body.get("closing_signature", ""))))
             elif post_route == "/api/route/tomorrow":
                 self._send_json(200, pd.manage_tomorrow_plan(profile_dir, body))
+            elif post_route == "/api/route/phone-support":
+                self._send_json(200, fc.manage_phone_support(profile_dir, body))
+            elif post_route == "/api/route/meeting":
+                self._send_json(200, fc.manage_upcoming_meeting(profile_dir, body))
+            elif post_route == "/api/route/refresh-context":
+                z_cfg = eng.load_zone_config(profile_dir)
+                l_ov = eng.load_local_override(profile_dir)
+                w_data = fc.get_weather_overlay(profile_dir, z_cfg, l_ov, allow_network=True)
+                eng.notify_state_changed()
+                self._send_json(200, {"ok": True, "weather": w_data})
             elif post_route == "/api/commitments":
                 self._send_json(200, cmt.manage_commitment(profile_dir, body))
             elif post_route == "/api/route/reset":
@@ -931,4 +960,18 @@ def serve(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAU
             sys.stderr = lf
     srv = make_server(profile_dir, host=host, port=port)
     print(f"[OK] Work Dispatch Hub listening on http://{host}:{port} (loopback only)", flush=True)
+
+    def _bg_context_refresh() -> None:
+        import time as _t
+        while True:
+            try:
+                z_cfg = eng.load_zone_config(profile_dir)
+                l_ov = eng.load_local_override(profile_dir)
+                fc.get_weather_overlay(profile_dir, z_cfg, l_ov, allow_network=True)
+            except Exception:
+                pass
+            _t.sleep(1500)
+
+    import threading as _th
+    _th.Thread(target=_bg_context_refresh, daemon=True).start()
     srv.serve_forever()

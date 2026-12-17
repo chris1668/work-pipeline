@@ -665,7 +665,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             # Phase D: deterministically capture start-of-day & timed meetup anchors from thread messages
             try:
                 from modules.work_dispatch import phase_d as _pd
-                sigs = _pd.capture_teams_thread_signals(st, th, zone_cfg, now_iso)
+                sigs = _pd.capture_teams_thread_signals(st, th, zone_cfg, now_iso, profile_dir=profile_dir)
                 counts["route_signals"] = len(sigs)
             except Exception:
                 pass
@@ -902,7 +902,11 @@ def build_morning_brief(
             decision_reason = f"Only batch/deprioritized Chromebook repairs open — start at {planning_space}."
 
     site_commute_map = local_ov.get("site_commute_minutes") or {}
-    eff_commute = int(site_commute_map.get(first_stop, commute_mins))
+    travel_brief = pd_info.get("start_travel_brief") or {}
+    if travel_brief and travel_brief.get("site") == first_stop and travel_brief.get("source") in ("calibrated", "osrm_traffic", "road_model") and travel_brief.get("mins"):
+        eff_commute = int(travel_brief["mins"])
+    else:
+        eff_commute = int(site_commute_map.get(first_stop, commute_mins))
     leave_mins = max(5 * 60 + 30, target_mins - eff_commute)
 
     today_iso = datetime.date.today().isoformat()
@@ -918,6 +922,15 @@ def build_morning_brief(
         "target_arrival_time": _fmt_minutes_12h(target_mins),
         "suggested_leave_time": _fmt_minutes_12h(leave_mins),
         "commute_minutes": eff_commute,
+        "travel_traffic_level": str(travel_brief.get("traffic_level") or "light"),
+        "travel_traffic_delay_mins": int(travel_brief.get("traffic_delay_mins") or 0),
+        "weather_jacket_summary": str(((pd_info.get("weather_overlay") or {}).get("jacket_summary")) or ""),
+        "phone_duty_summary": (
+            f"Our week ({((pd_info.get('phone_support') or {}).get('today_key') or 'Today')}: "
+            f"{((pd_info.get('phone_support') or {}).get('today_assignee') or (pd_info.get('phone_support') or {}).get('today_status') or 'up_in_air')})"
+            if ((pd_info.get("phone_support") or {}).get("enabled") and (pd_info.get("phone_support") or {}).get("is_our_week"))
+            else ""
+        ),
         "decision_reason": decision_reason,
         "stale_sync_warning": stale_sync,
         "last_sync": updated_at or "Never",
@@ -1469,6 +1482,15 @@ def compute_semantic_state_version(plan: dict[str, Any]) -> str:
         "before_leave_alerts": pd_obj.get("before_leave_alerts"),
         "staged_deliveries": pd_obj.get("staged_deliveries"),
         "teammate_site_coverage": pd_obj.get("teammate_site_coverage"),
+        "phone_support": pd_obj.get("phone_support"),
+        "enriched_meetings": pd_obj.get("enriched_meetings"),
+        "tomorrow_plan": pd_obj.get("tomorrow_plan"),
+        "start_travel_brief": pd_obj.get("start_travel_brief"),
+        "weather_summary": {
+            "timing": (pd_obj.get("weather_overlay") or {}).get("rain_jacket_timing"),
+            "temp": (pd_obj.get("weather_overlay") or {}).get("current_temp_f"),
+            "season": ((pd_obj.get("season_info") or {}).get("season")),
+        },
         "commitments": {
             "open_count": (pd_obj.get("commitments") or {}).get("open_count", 0),
             "open_ids": [p.get("id") for p in ((pd_obj.get("commitments") or {}).get("open_promises") or [])],
