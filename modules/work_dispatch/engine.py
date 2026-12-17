@@ -982,6 +982,233 @@ def format_morning_brief_text(brief: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_SERVICE_INFER_RULES: list[tuple[str, re.Pattern[str], str, str]] = [
+    (
+        "Freshservice / Helpdesk Portal",
+        re.compile(r"\b(freshservice|helpdesk|ticketing|service\s*desk|portal|support\s*portal|agent\s*ui)\b", re.I),
+        "Technicians & staff submitting or updating tickets",
+        "Ticket updates, portal loading, or new submissions may lag or fail; use cached Dispatch queue here and copy notes once restored.",
+    ),
+    (
+        "Campus Wi-Fi / Network",
+        re.compile(r"\b(wi-?fi|wireless|network|internet|wan|isp|firewall|switch|access\s*point|\bap\b|idf|mdf|dhcp|dns|connectivity)\b", re.I),
+        "Teachers, students & front office at affected campus(es)",
+        "Classroom casting, Chromebooks, cloud logins, and phones may drop or stall — prioritize affected building(s) first.",
+    ),
+    (
+        "SSO / Identity & Login",
+        re.compile(r"\b(sso|entra|azure\s*ad|okta|google\s*auth|classlink|clever|sign-?in|authentication|login|mfa|idp)\b", re.I),
+        "All staff & students signing into district/org apps",
+        "Users may hit login loops or MFA failures across web tools; avoid unnecessary password resets until identity health recovers.",
+    ),
+    (
+        "Email / Teams & M365",
+        re.compile(r"\b(outlook|exchange|microsoft\s*365|m365|o365|teams|onedrive|sharepoint|email|mailflow)\b", re.I),
+        "Staff, coordinators & office teams relying on email/Teams",
+        "Messages, calendar invites, or Teams notifications may be delayed; verify urgent dispatches directly by phone if needed.",
+    ),
+    (
+        "Google Workspace / Chromebooks",
+        re.compile(r"\b(google\s*workspace|classroom|drive|gmail|g\s*suite|chromebook\s*management|google\s*admin)\b", re.I),
+        "Teachers & student Chromebook classrooms",
+        "Drive docs, Classroom, or Chromebook enrollments may fail or time out until Google services stabilize.",
+    ),
+    (
+        "Printing / PaperCut",
+        re.compile(r"\b(papercut|print\s*server|printing|copier|badge\s*release|follow-?me\s*print)\b", re.I),
+        "Teachers & front-office staff printing or copying",
+        "Badge release or print queues may stall; direct urgent jobs to local USB/backup workroom printer if available.",
+    ),
+    (
+        "Voice / Campus Phones & PA",
+        re.compile(r"\b(phone|voip|sip|intercom|bell\s*system|pa\s*system|teams\s*voice)\b", re.I),
+        "Front office, nurse & attendance desks",
+        "Inbound/outbound campus calls or paging may fail — treat front-office / nurse desk impact as P0.",
+    ),
+]
+
+_GENERIC_ALERT_TITLE_RE = re.compile(
+    r"^(?:active\s+)?(?:service\s+status\s+alert|service\s+alert|status\s+alert|investigating|identified|monitoring|incident|outage|degraded(?:\s+performance)?|major\s+outage|partial\s+outage)$",
+    re.I,
+)
+_NETWORK_OUTAGE_TICKET_RE = re.compile(
+    r"\b(wi-?fi\s+(?:down|out|offline)|ap\s+(?:down|offline)|switch\s+(?:down|offline)|network\s+(?:down|outage|offline)|no\s+internet|idf\s+down|mdf\s+down|building\s+offline|service\s+outage|major\s+outage)\b",
+    re.I,
+)
+
+
+def enrich_outage_alerts(
+    raw_alerts: list[Any],
+    tickets: list[dict[str, Any]],
+    comms: list[dict[str, Any]],
+    zone_cfg: dict[str, Any],
+    clean_fn: Any,
+    ack_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Transform bare status-page / outage snippets into structured What / Who / How / Action alert cards."""
+    ack_set = ack_ids or set()
+    sites_cfg = zone_cfg.get("sites") or {}
+    open_tickets = [t for t in tickets if not t.get("checked")]
+    enriched: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for idx, raw in enumerate(raw_alerts or []):
+        obj = raw if isinstance(raw, dict) else {"title": str(raw or "")}
+        raw_title = clean_fn(str(obj.get("title") or obj.get("name") or "Service Status Alert").strip())
+        raw_summary = clean_fn(str(obj.get("summary") or obj.get("what_happening") or obj.get("description") or obj.get("message") or "").strip())
+        raw_phase = clean_fn(str(obj.get("status_phase") or obj.get("phase") or obj.get("status") or "Active").strip())
+        raw_service = clean_fn(str(obj.get("service") or "").strip())
+        raw_who = clean_fn(str(obj.get("who_affected") or obj.get("impact") or "").strip())
+        raw_how = clean_fn(str(obj.get("how_affected") or "").strip())
+        raw_url = str(obj.get("url") or "").strip()
+        raw_updated = clean_fn(str(obj.get("updated_at") or "").strip())
+        comps = [clean_fn(str(c)) for c in (obj.get("affected_components") or []) if str(c).strip()]
+
+        blob = f"{raw_title} {raw_summary} {raw_service} {' '.join(comps)} {raw_url}".strip()
+
+        inferred_service = raw_service or (", ".join(comps[:3]) if comps else "")
+        default_who = "Check status page / zone tickets to confirm affected buildings"
+        default_how = "Service disruption reported — verify whether portal tools, logins, or campus access are degraded."
+        for svc_name, pat, svc_who, svc_how in _SERVICE_INFER_RULES:
+            if pat.search(blob):
+                if not inferred_service:
+                    inferred_service = svc_name
+                default_who = svc_who
+                default_how = svc_how
+                break
+        if not inferred_service:
+            inferred_service = "External / Platform Service"
+
+        matched_sites: list[str] = []
+        for sname, smeta in sites_cfg.items():
+            if sname.lower() in blob.lower():
+                matched_sites.append(sname)
+                continue
+            for alias in (smeta.get("aliases") or []):
+                if alias and re.search(rf"\b{re.escape(str(alias).lower())}\b", blob.lower()):
+                    matched_sites.append(sname)
+                    break
+
+        rel_tids: list[str] = []
+        svc_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]{4,}", inferred_service) if w.lower() not in ("service", "portal", "campus", "external", "platform")]
+        for t in open_tickets:
+            t_blob = f"{t.get('site', '')} {t.get('subject', '')} {t.get('snippet', '')}".lower()
+            site_hit = t.get("site") in matched_sites if matched_sites else False
+            svc_hit = any(tok in t_blob for tok in svc_tokens)
+            if site_hit or svc_hit or (_NETWORK_OUTAGE_TICKET_RE.search(t_blob) and _NETWORK_OUTAGE_TICKET_RE.search(blob)):
+                tid = str(t.get("id") or "")
+                if tid and tid not in rel_tids:
+                    rel_tids.append(tid)
+                if t.get("site") and t["site"] not in matched_sites and t["site"] != "Unmapped / District":
+                    matched_sites.append(str(t["site"]))
+
+        raw_sev = str(obj.get("severity") or "").strip().lower()
+        if raw_sev in ("critical", "major", "high") or re.search(r"\b(major\s+outage|service\s+down|critical|unavailable|whole\s+building\s+offline)\b", blob, re.I):
+            sev = "critical"
+            sev_label = "MAJOR OUTAGE"
+        elif raw_sev in ("maintenance", "planned") or re.search(r"\bmaintenance\b", blob, re.I):
+            sev = "maintenance"
+            sev_label = "MAINTENANCE"
+        else:
+            sev = "degraded"
+            sev_label = "DEGRADED / INCIDENT"
+
+        if _GENERIC_ALERT_TITLE_RE.match(raw_title) and not raw_summary:
+            headline = f"{inferred_service}: {raw_title}"
+            what_happening = (
+                f"Status page flagged '{raw_title}' for {inferred_service}, but the vendor status banner did not include incident details in the DOM. "
+                "Open the status link for live engineering notes."
+            )
+        elif _GENERIC_ALERT_TITLE_RE.match(raw_title) and raw_summary:
+            headline = f"{inferred_service}: {raw_summary[:95]}"
+            what_happening = raw_summary
+        else:
+            headline = raw_title
+            what_happening = raw_summary or f"{raw_title} ({raw_phase or 'active'})."
+
+        who_parts: list[str] = []
+        if raw_who:
+            who_parts.append(raw_who)
+        elif matched_sites:
+            who_parts.append(f"Matched site(s): {', '.join(matched_sites[:4])}")
+        else:
+            who_parts.append(default_who)
+        if comps and ", ".join(comps[:2]).lower() not in who_parts[0].lower():
+            who_parts.append(f"Components: {', '.join(comps[:4])}")
+        if rel_tids:
+            who_parts.append(f"{len(rel_tids)} matching open zone ticket(s): {', '.join('#' + x for x in rel_tids[:4])}")
+        who_affected = " • ".join(who_parts)
+
+        how_affected = raw_how or default_how
+        if rel_tids:
+            rec_action = f"Check #{rel_tids[0]} / matched site first before dispatching across zone."
+        elif "freshservice" in inferred_service.lower():
+            rec_action = "Keep working from cached Dispatch queue; paste ticket notes once portal recovers."
+        elif raw_url:
+            rec_action = "Open Status Incident for live vendor scope & ETA."
+        else:
+            rec_action = "Verify local building impact before changing today's route."
+
+        aid_raw = f"{headline}|{raw_phase}|{','.join(matched_sites)}|{what_happening[:80]}"
+        aid = "out-" + hashlib.sha256(aid_raw.encode("utf-8")).hexdigest()[:10]
+        if aid in seen_ids:
+            aid = f"{aid}-{idx}"
+        seen_ids.add(aid)
+
+        enriched.append({
+            "id": aid,
+            "title": headline,
+            "status": str(obj.get("status") or "active"),
+            "status_phase": raw_phase.title() if raw_phase.islower() else (raw_phase or "Active"),
+            "severity": sev,
+            "severity_label": sev_label,
+            "service": inferred_service,
+            "affected_components": comps[:6],
+            "what_happening": what_happening,
+            "who_affected": who_affected,
+            "how_affected": how_affected,
+            "recommended_action": rec_action,
+            "affected_sites": matched_sites[:6],
+            "related_ticket_ids": rel_tids[:8],
+            "updated_at": raw_updated,
+            "url": raw_url,
+            "source": str(obj.get("source") or "status_page"),
+            "acknowledged": aid in ack_set,
+        })
+
+    if not enriched:
+        net_tix = [
+            t for t in open_tickets
+            if _NETWORK_OUTAGE_TICKET_RE.search(f"{t.get('subject', '')} {t.get('snippet', '')}")
+        ]
+        net_sites = list(dict.fromkeys(str(t.get("site") or "") for t in net_tix if t.get("site") and t.get("site") != "Unmapped / District"))
+        if len(net_tix) >= 2:
+            tids = [str(t.get("id")) for t in net_tix[:6] if t.get("id")]
+            aid = "out-cluster-" + hashlib.sha256(("|".join(tids)).encode("utf-8")).hexdigest()[:8]
+            enriched.append({
+                "id": aid,
+                "title": f"Zone Network / Service Disruption ({len(net_tix)} active outage tickets)",
+                "status": "active",
+                "status_phase": "Zone Ticket Signal",
+                "severity": "critical",
+                "severity_label": "ZONE DISRUPTION",
+                "service": "Campus Wi-Fi / Network",
+                "affected_components": ["Campus Network / Access Points"],
+                "what_happening": "; ".join(f"#{t['id']} ({t.get('site')}: {t.get('subject_display') or t.get('subject')})" for t in net_tix[:3]),
+                "who_affected": f"Affected campus(es): {', '.join(net_sites) if net_sites else 'Zone sites'} • {len(net_tix)} open ticket(s)",
+                "how_affected": "Classroom Wi-Fi, cloud apps, or office connectivity disrupted — treat affected buildings as P0 priority.",
+                "recommended_action": f"Jump to {net_sites[0]} or coordinate with network team before routine stops." if net_sites else "Coordinate with network team.",
+                "affected_sites": net_sites[:6],
+                "related_ticket_ids": tids,
+                "updated_at": "",
+                "url": "",
+                "source": "ticket_signal",
+                "acknowledged": aid in ack_set,
+            })
+
+    return enriched
+
+
 def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None) -> dict[str, Any]:
     from modules.work_dispatch import phase_d as _pd
 
@@ -1164,6 +1391,16 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             "item_count": int(live.get("item_count", 0)),
         })
 
+    ack_outages = set(str(x) for x in ((st.get("route_overrides") or {}).get("ack_outages") or []))
+    enriched_outages = enrich_outage_alerts(
+        st.get("outage_alerts", []),
+        tickets=tickets,
+        comms=comms,
+        zone_cfg=zone_cfg,
+        clean_fn=_clean,
+        ack_ids=ack_outages,
+    )
+
     plan = {
         "date": st.get("date"),
         "updated_at": st.get("updated_at") or "Not synced yet",
@@ -1180,7 +1417,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             "closed_tickets_pruned": closed_pruned_live,
             "local_override_present": local_override_path(profile_dir).exists(),
         },
-        "outage_alerts": st.get("outage_alerts", []),
+        "outage_alerts": enriched_outages,
         "meetings": st.get("meetings", []),
         "route_order": route_sites,
         "google_maps_url": maps_url,
@@ -1342,7 +1579,15 @@ def review_renewal_local(profile_dir: pathlib.Path, doc_id: str) -> dict[str, An
 def format_brief_text(plan: dict[str, Any]) -> str:
     lines = [f"[WORK DISPATCH | {plan['zone_name']} | {plan['date']}]"]
     if plan["outage_alerts"]:
-        lines.append("OUTAGE ALERT: " + "; ".join(str(a.get("title") or a) for a in plan["outage_alerts"][:3]))
+        for a in plan["outage_alerts"][:2]:
+            if isinstance(a, dict):
+                svc = a.get("service") or "Service"
+                lines.append(
+                    f"OUTAGE ALERT [{svc}]: {a.get('title', '')} | "
+                    f"What: {a.get('what_happening', '')[:110]} | Who: {a.get('who_affected', '')[:90]}"
+                )
+            else:
+                lines.append(f"OUTAGE ALERT: {a}")
     if plan["meetings"]:
         lines.append("Meetings: " + " | ".join(f"{m.get('time', '?')} {m.get('title', '')}" for m in plan["meetings"][:4]))
     open_sites = [c for c in plan["site_cards"] if c["open_count"] > 0]
@@ -1375,7 +1620,16 @@ def export_scrubbed_gameplan_md(profile_dir: pathlib.Path) -> list[str]:
     if plan["outage_alerts"]:
         lines.append("## Active Service Outage Alerts")
         for a in plan["outage_alerts"]:
-            lines.append(f"- **{a.get('title', a)}** — {a.get('status', '')}")
+            if isinstance(a, dict):
+                lines.append(f"- **[{a.get('severity_label', 'ALERT')} • {a.get('service', 'Service')}] {a.get('title', '')}**")
+                if a.get("what_happening"):
+                    lines.append(f"  - **What:** {a['what_happening']}")
+                if a.get("who_affected"):
+                    lines.append(f"  - **Who / Sites:** {a['who_affected']}")
+                if a.get("how_affected"):
+                    lines.append(f"  - **Impact:** {a['how_affected']}")
+            else:
+                lines.append(f"- **{a}**")
         lines.append("")
     if plan["meetings"]:
         lines.append("## Today's Meetings")

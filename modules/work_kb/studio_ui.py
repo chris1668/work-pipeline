@@ -2,15 +2,31 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
+
+FIELD_COPILOT_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+    '<rect x="4" y="4" width="112" height="112" rx="24" fill="#0A1224" stroke="#243554" stroke-width="3"/>'
+    '<polygon points="60,16 98,38 98,82 60,104 22,82 22,38" fill="#121E36" stroke="#38BDF8" stroke-width="5" stroke-linejoin="round"/>'
+    '<path d="M60 29 C46 29 36 39 36 52 C36 69 60 91 60 91 C60 91 84 69 84 52 C84 39 74 29 60 29 Z" fill="#1D4ED8" fill-opacity="0.35" stroke="#60A5FA" stroke-width="4.5"/>'
+    '<circle cx="60" cy="52" r="10" fill="#2DD4BF"/>'
+    '<circle cx="60" cy="52" r="4" fill="#0A1224"/>'
+    '</svg>'
+)
+
+FIELD_COPILOT_FAVICON_URI = (
+    "data:image/svg+xml,"
+    + urllib.parse.quote(re.sub(r"\s+", " ", FIELD_COPILOT_SVG.strip()), safe="=:/,-")
+)
 
 
 def build_unified_nav(active: str = "dispatch") -> str:
     links = [
-        ("dispatch", "Work Dispatch", "/"),
+        ("dispatch", "Field Copilot", "/"),
         ("kb", "KB Studio", "/kb"),
         ("insights", "Metrics, PD & Geo", "/insights"),
-        ("sysadmin", "SysadminKit Control Plane", "/sysadmin/dashboard.html"),
-        ("wiki", "SysadminKit Wiki", "/sysadmin/index.html"),
+        ("sysadmin", "Control Plane", "/sysadmin/dashboard.html"),
+        ("wiki", "Wiki", "/sysadmin/index.html"),
     ]
     nav_items = []
     for key, label, href in links:
@@ -18,21 +34,48 @@ def build_unified_nav(active: str = "dispatch") -> str:
         nav_items.append(f'<a class="{cls}" href="{href}">{label}</a>')
     return (
         '<style id="wp-unified-nav-css">'
+        'html[data-wp-theme="daylight"]{--bg:#f1f5f9;--panel:#ffffff;--card:#f8fafc;--border:#cbd5e1;'
+        '--text:#0f172a;--muted:#475569;--accent:#0284c7;--accent-2:#0d9488;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--purple:#7c3aed}'
+        'html[data-wp-theme="daylight"] body{background:#f1f5f9;color:#0f172a}'
+        'html[data-wp-theme="daylight"] .wp-top-shell{background:#ffffff;border-bottom-color:#cbd5e1;color:#0f172a}'
+        'html[data-wp-theme="daylight"] .wp-top-brand{color:#0369a1}'
+        'html[data-wp-theme="daylight"] .wp-nav-link{background:#f8fafc;border-color:#cbd5e1;color:#334155}'
+        'html[data-wp-theme="daylight"] .wp-nav-link:hover{border-color:#0284c7;color:#0f172a}'
+        'html[data-wp-theme="daylight"] .wp-nav-link.active{background:#0284c7;border-color:#0284c7;color:#ffffff}'
+        'html[data-wp-theme="daylight"] input,html[data-wp-theme="daylight"] select,html[data-wp-theme="daylight"] textarea,html[data-wp-theme="daylight"] pre.box,html[data-wp-theme="daylight"] .pd-draft-box{background:#ffffff!important;color:#0f172a!important;border-color:#cbd5e1!important}'
+        'html[data-wp-theme="daylight"] .btn,html[data-wp-theme="daylight"] .pd-mini-btn,html[data-wp-theme="daylight"] .pill,html[data-wp-theme="daylight"] .pd-mode-btn{background:#f8fafc;color:#0f172a;border-color:#cbd5e1}'
+        'html[data-wp-theme="daylight"] .btn.primary,html[data-wp-theme="daylight"] .pd-mode-btn.active,html[data-wp-theme="daylight"] .tab-btn.active{background:#0284c7;color:#ffffff;border-color:#0284c7}'
+        'html[data-wp-theme="daylight"] .badge.ok,html[data-wp-theme="daylight"] .pd-mini-btn.ok{color:#15803d;border-color:#16a34a;background:rgba(22,163,74,.12)}'
+        'html[data-wp-theme="daylight"] .badge.P0,html[data-wp-theme="daylight"] .badge.bad,html[data-wp-theme="daylight"] .pd-mini-btn.bad{color:#b91c1c;border-color:#dc2626;background:rgba(220,38,38,.12)}'
+        'html[data-wp-theme="daylight"] .badge.P1,html[data-wp-theme="daylight"] .badge.warn,html[data-wp-theme="daylight"] .pd-mini-btn.warn{color:#b45309;border-color:#d97706;background:rgba(217,119,6,.12)}'
+        'html[data-wp-theme="daylight"] .badge.P2{color:#0369a1;border-color:#0284c7;background:rgba(2,132,199,.12)}'
+        'html[data-wp-theme="daylight"] .banner,html[data-wp-theme="daylight"] .pd-outage-wrap{background:#fef2f2;color:#991b1b;border-color:#dc2626}'
+        'html[data-wp-theme="daylight"] .pd-outage-subcard{background:#ffffff;border-color:#fecaca;color:#0f172a}'
         '.wp-top-shell{position:sticky;top:0;z-index:9999;display:flex;flex-wrap:wrap;align-items:center;'
-        'justify-content:space-between;gap:10px;padding:8px 16px;background:#090d14;border-bottom:1px solid #243044;'
+        'justify-content:space-between;gap:10px;padding:7px 16px;background:linear-gradient(90deg,#080f1e 0%,#0f1a33 100%);border-bottom:1px solid #243554;'
         'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px;color:#e6edf3;max-width:100%;box-sizing:border-box}'
-        '.wp-top-brand{font-weight:700;letter-spacing:.3px;color:#79c0ff;display:flex;align-items:center;gap:8px;min-width:0}'
+        '.wp-top-brand{font-weight:700;letter-spacing:.25px;color:#7dd3fc;display:flex;align-items:center;gap:8px;min-width:0}'
+        '.wp-brand-emblem{width:24px;height:24px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}'
+        '.wp-brand-emblem svg{width:24px;height:24px;display:block}'
+        '.wp-brand-tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(45,212,191,.14);color:#5eead4;border:1px solid rgba(45,212,191,.38)}'
         '.wp-top-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}'
-        '.wp-nav-link{color:#c9d1d9;text-decoration:none;padding:5px 11px;border-radius:7px;border:1px solid #263244;'
-        'background:#121824;font-weight:600;transition:all .15s ease}'
-        '.wp-nav-link:hover{border-color:#58a6ff;color:#ffffff}'
-        '.wp-nav-link.active{background:#1f6feb;border-color:#58a6ff;color:#ffffff}'
-        '@media(max-width:640px){.wp-top-shell{padding:6px 10px;gap:6px}.wp-nav-link{padding:4px 8px;font-size:12px}}'
+        '.wp-nav-link{color:#cbd5e1;text-decoration:none;padding:5px 10px;border-radius:7px;border:1px solid #243554;'
+        'background:#121e36;font-weight:600;transition:all .15s ease;cursor:pointer;font-size:12.5px}'
+        '.wp-nav-link:hover{border-color:#38bdf8;color:#ffffff}'
+        '.wp-nav-link.active{background:#2563eb;border-color:#38bdf8;color:#ffffff}'
+        '@media(max-width:640px){.wp-top-shell{padding:6px 10px;gap:6px}.wp-nav-link{padding:4px 8px;font-size:12px}.wp-brand-tag{display:none}}'
         '</style>'
         '<div id="wp-unified-nav" class="wp-top-shell">'
-        '<div class="wp-top-brand"><span>WorkPipeline Command Shell</span></div>'
-        f'<div class="wp-top-links">{"".join(nav_items)}</div>'
+        f'<div class="wp-top-brand"><span class="wp-brand-emblem" aria-hidden="true">{FIELD_COPILOT_SVG}</span><span>WorkPipeline</span><span class="wp-brand-tag">Field Copilot</span></div>'
+        f'<div class="wp-top-links">{"".join(nav_items)}'
+        '<button type="button" class="wp-nav-link" id="wp-theme-toggle" onclick="wpToggleTheme()" title="Switch between Dark Cockpit and High-Contrast Daylight mode">☀️ Daylight</button>'
         '</div>'
+        '</div>'
+        '<script>(function(){try{var t=localStorage.getItem("wp_theme")||"cockpit";if(t==="daylight")document.documentElement.setAttribute("data-wp-theme","daylight");'
+        'var b=document.getElementById("wp-theme-toggle");if(b)b.textContent=(t==="daylight"?"🌙 Cockpit":"☀️ Daylight");}catch(e){}})();'
+        'function wpToggleTheme(){try{var cur=document.documentElement.getAttribute("data-wp-theme")==="daylight"?"daylight":"cockpit";'
+        'var nxt=(cur==="daylight"?"cockpit":"daylight");if(nxt==="daylight")document.documentElement.setAttribute("data-wp-theme","daylight");else document.documentElement.removeAttribute("data-wp-theme");'
+        'localStorage.setItem("wp_theme",nxt);var b=document.getElementById("wp-theme-toggle");if(b)b.textContent=(nxt==="daylight"?"🌙 Cockpit":"☀️ Daylight");}catch(e){}}</script>'
     )
 
 
@@ -51,11 +94,11 @@ KB_STUDIO_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>KB Studio — WorkPipeline</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E">
+<title>KB Studio — WorkPipeline Field Copilot</title>
+<link rel="icon" type="image/svg+xml" href=\"""" + FIELD_COPILOT_FAVICON_URI + """\">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-:root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+:root{--bg:#0a1224;--panel:#121e36;--card:#182746;--border:#243554;--text:#f8fafc;--muted:#94a3b8;--accent:#38bdf8;--ok:#3fb950;--warn:#f59e0b;--bad:#f85149}
 *{box-sizing:border-box}
 html,body{max-width:100%;overflow-x:clip}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}

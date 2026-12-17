@@ -11,17 +11,33 @@ from __future__ import annotations
 import re
 
 PHASE_D_CSS = r"""
-/* Phase D.2 Zero-Scroll Field-Flow Layout */
+/* Phase D.2 Zero-Scroll Field-Flow Layout + Moment-Actionable Cockpit */
+.pd-moment-hero{background:linear-gradient(135deg,rgba(18,30,54,.96) 0%,rgba(24,39,70,.92) 100%);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:12px;padding:11px 13px;margin-bottom:10px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.pd-moment-hero.phase-onsite_execution{border-left-color:var(--ok)}
+.pd-moment-hero.phase-in_transit_corridor{border-left-color:#38bdf8}
+.pd-moment-hero.phase-between_stops_move_vs_stay{border-left-color:var(--warn)}
+.pd-moment-hero.phase-desk_sweep{border-left-color:#818cf8}
+.pd-moment-hero.phase-eod_tomorrow_lock{border-left-color:#a78bfa}
+html[data-wp-theme="daylight"] .pd-moment-hero{background:#ffffff;border-color:#cbd5e1}
+.pd-cta-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.pd-right-now-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.pd-now-pill{display:inline-flex;align-items:center;gap:5px;background:rgba(56,189,248,.11);border:1px solid rgba(56,189,248,.3);border-radius:8px;padding:3px 9px;font-size:0.78rem;color:var(--text)}
+.pd-now-pill.kind-prime{background:rgba(248,81,73,.12);border-color:rgba(248,81,73,.38)}
+.pd-now-pill.kind-promise{background:rgba(63,185,80,.12);border-color:rgba(63,185,80,.36)}
+.pd-now-pill.kind-delivery{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.36)}
+.pd-chip-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;padding-left:28px}
+.pd-chip-btn{background:rgba(56,189,248,.09);color:var(--text);border:1px solid rgba(56,189,248,.28);border-radius:999px;padding:2px 8px;font-size:0.72rem;cursor:pointer}
+.pd-chip-btn:hover{border-color:var(--accent);background:rgba(56,189,248,.2)}
 .pd-mode-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px;min-width:0;max-width:100%}
 .pd-mode-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.pd-mode-btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.84rem;display:inline-flex;align-items:center;gap:6px}
+.pd-mode-btn{background:var(--card);color:var(--text);border:1px solid var(--border);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.84rem;display:inline-flex;align-items:center;gap:6px}
 .pd-mode-btn:hover{border-color:var(--accent)}
-.pd-mode-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
+.pd-mode-btn.active{background:var(--accent);color:#081020;border-color:var(--accent)}
 .pd-count-pill{background:rgba(0,0,0,.28);padding:1px 6px;border-radius:10px;font-size:0.74rem}
-.pd-mode-btn.active .pd-count-pill{background:rgba(13,17,23,.22);color:#0d1117}
+.pd-mode-btn.active .pd-count-pill{background:rgba(13,17,23,.22);color:#081020}
 .pd-break-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
 .pd-view{display:none}.pd-view.active{display:block}
-.pd-brief-compact{background:var(--panel);border:1px solid var(--border);border-left:3px solid #38bdf8;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:0.86rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.pd-brief-compact{background:var(--panel);border:1px solid var(--border);border-left:3px solid #38bdf8;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:0.85rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .pd-provenance-strip{background:rgba(88,166,255,.08);border:1px solid rgba(88,166,255,.34);border-radius:10px;padding:8px 11px;margin-bottom:10px;font-size:0.84rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .pd-provenance-strip.geofence{background:rgba(63,185,80,.09);border-color:rgba(63,185,80,.42)}
 .pd-provenance-strip.forecast{background:rgba(163,113,247,.09);border-color:rgba(163,113,247,.42)}
@@ -92,23 +108,29 @@ PHASE_D_CSS = r"""
   .pd-mode-btn{padding:8px 10px;font-size:0.8rem;min-height:36px}
   .pd-mini-btn{padding:6px 10px;font-size:0.78rem;min-height:34px}
   .pd-tl-step{min-width:154px}
-  .pd-room-done-bar{padding-left:0!important}
+  .pd-room-done-bar,.pd-chip-bar{padding-left:0!important}
 }
 
 """
 
 PHASE_D_PANE_HTML = r"""
   <section id="pane-route" class="pane active">
-    <!-- Phase E (Approved Option A): Adaptive Temporal Field Copilot Strip -->
-    <div id="pd-temporal-hero" class="pd-brief-compact" style="border-left:3px solid var(--ok);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
-      <div>
-        <span id="pd-temporal-badge" class="badge ok">🚀 TEMPORAL COPILOT</span>
-        <span id="pd-temporal-summary" class="muted" style="margin-left:8px">Adaptive field assistant ready.</span>
-      </div>
-      <div class="row" style="gap:6px">
-        <span id="pd-commitments-pill" class="pill" style="cursor:pointer" onclick="pdSwitchMode('desk', true)">🤝 0 open promises</span>
-        <button class="pd-mini-btn ok" id="pd-autofollow-jump" style="display:none" onclick="pdJumpToLiveSite()" title="Jump immediately to your live arrival / active building">📍 Jump to Live Site</button>
-        <button class="pd-mini-btn pd-pin-btn" id="pd-pin-view-btn" aria-pressed="false" onclick="pdTogglePinView()" title="Pin Current View so live arrivals won't switch tabs while you intentionally browse another site">📌 Pin Current View</button>
+    <!-- Phase E + HOT-20261215-011: Moment-Adaptive Action Cockpit -->
+    <div id="pd-temporal-hero" class="pd-moment-hero">
+      <div class="row" style="align-items:flex-start">
+        <div style="flex:1;min-width:240px">
+          <div>
+            <span id="pd-temporal-badge" class="badge ok">🚀 FIELD COPILOT</span>
+            <span id="pd-temporal-summary" style="margin-left:8px;font-size:0.88rem">Adaptive field assistant ready.</span>
+          </div>
+          <div id="pd-moment-ctas" class="pd-cta-row"></div>
+          <div id="pd-right-now-strip" class="pd-right-now-strip"></div>
+        </div>
+        <div class="row" style="gap:6px">
+          <span id="pd-commitments-pill" class="pill" style="cursor:pointer" onclick="pdSwitchMode('desk', true)">🤝 0 promises</span>
+          <button class="pd-mini-btn ok" id="pd-autofollow-jump" style="display:none" onclick="pdJumpToLiveSite()" title="Jump immediately to your live arrival / active building">📍 Jump to Live Site</button>
+          <button class="pd-mini-btn pd-pin-btn" id="pd-pin-view-btn" aria-pressed="false" onclick="pdTogglePinView()" title="Pin Current View so live arrivals won't switch tabs while you intentionally browse another site">📌 Pin Current View</button>
+        </div>
       </div>
     </div>
 
@@ -125,19 +147,20 @@ PHASE_D_PANE_HTML = r"""
         <button class="pd-mini-btn" id="pd-brk-1" onclick="pdRouteAction('toggle_break','',{break_num:1})">☕ Brk 1</button>
         <button class="pd-mini-btn" id="pd-brk-2" onclick="pdRouteAction('toggle_break','',{break_num:2})">☕ Brk 2</button>
         <button class="pd-mini-btn" id="pd-lunch-btn" onclick="pdLunchPrompt()">🍽️ Lunch</button>
+        <button class="pd-mini-btn" onclick="pdOpenSiteSwitchDrawer()" title="Quickly check in or switch to any of your 70 campuses">📍 Where Am I?</button>
         <button class="pd-mini-btn" id="pd-live-toggle" onclick="pdToggleAutoRefresh()" title="Live SSE auto-follow push (auto-pauses while typing or scrolling)"><span class="pd-live-dot" id="pd-live-dot"></span>Live SSE</button>
         <button class="pd-mini-btn" onclick="pdRouteAction('reset','')">Reset</button>
       </div>
     </div>
 
-    <!-- Compact Morning Brief & Quick 70-Site Jump (collapsible to save vertical space) -->
+    <!-- Compact Route Brief & 70-Site Check-In Drawer -->
     <div class="pd-brief-compact" id="morning-brief-card">
       <div class="row">
         <div>
           <strong>7–4 Brief:</strong>
           <span id="morning-brief-summary" class="muted">Loading...</span>
         </div>
-        <button class="pd-mini-btn" onclick="document.getElementById('pd-tools-drawer').open = !document.getElementById('pd-tools-drawer').open">+ Jump / Add Site (70)</button>
+        <button class="pd-mini-btn" onclick="document.getElementById('pd-tools-drawer').open = !document.getElementById('pd-tools-drawer').open">+ Switch / Check-In Site (70)</button>
       </div>
       <details id="pd-tools-drawer" style="margin-top:4px">
         <summary class="muted" style="cursor:pointer;display:none">Tools</summary>
@@ -146,9 +169,10 @@ PHASE_D_PANE_HTML = r"""
           <input type="text" id="pd-site-input" list="pd-all-sites-list" placeholder="Type any of your 70 campuses/facilities...">
           <datalist id="pd-all-sites-list"></datalist>
           <button class="pd-mini-btn" onclick="pdJumpPicker('inspect')">Open On-Site</button>
-          <button class="pd-mini-btn ok" onclick="pdJumpPicker('add_site')">+ Add Today</button>
+          <button class="pd-mini-btn ok" onclick="pdJumpPicker('set_current')">📍 Check In Here</button>
+          <button class="pd-mini-btn" onclick="pdJumpPicker('heading_to')">🚗 Rolling Here</button>
+          <button class="pd-mini-btn" onclick="pdJumpPicker('add_site')">+ Add Today</button>
           <button class="pd-mini-btn warn" onclick="pdJumpPicker('set_start')">Set Start #1</button>
-          <button class="pd-mini-btn" onclick="pdJumpPicker('set_current')">📍 I'm Here</button>
         </div>
       </details>
     </div>
@@ -642,7 +666,50 @@ async function pdJumpPicker(mode) {
   }
   await pdRouteAction(mode, site);
   if (mode === 'set_current') pdSwitchMode('onsite', true);
+  else if (mode === 'heading_to') pdSwitchMode('vehicle', true);
   if (inp) inp.value = '';
+}
+
+function pdApplyShorthandChip(ticketId, label) {
+  const inp = document.getElementById('pd-short-' + ticketId);
+  if (!inp) return;
+  const cur = (inp.value || '').trim();
+  if (!cur) {
+    inp.value = label;
+  } else if (!cur.toLowerCase().includes(label.toLowerCase())) {
+    inp.value = cur + ', ' + label.toLowerCase();
+  }
+  inp.focus();
+}
+
+async function pdRunMomentCta(action, site, url) {
+  if (action === 'open_url' && url) {
+    window.open(url, '_blank', 'noopener');
+    return;
+  }
+  if (action === 'open_onsite') {
+    pdSelectSite(site, true);
+    return;
+  }
+  if (action === 'mode_desk') {
+    pdSwitchMode('desk', true);
+    return;
+  }
+  if (action === 'mode_eod') {
+    pdSwitchMode('eod', true);
+    return;
+  }
+  if (action === 'draft_all_pending') {
+    pdSwitchMode('desk', true);
+    const btn = document.getElementById('pd-draft-all-btn');
+    if (btn) await pdDraftAllPending(btn);
+    return;
+  }
+  if (action === 'set_current' || action === 'heading_to' || action === 'site_done' || action === 'clear_current') {
+    await pdRouteAction(action, site || '');
+    if (action === 'set_current') pdSwitchMode('onsite', false);
+    else if (action === 'heading_to' || action === 'site_done' || action === 'clear_current') pdSwitchMode('vehicle', false);
+  }
 }
 
 function pdRenderPrimeBadges(badges) {
@@ -685,6 +752,11 @@ function pdRenderTicketRow(t, siteName) {
       <div class="pd-room-done-bar" style="padding-left:28px">
         <input type="text" id="pd-short-${pdAttr(t.id)}" value="${pdAttr(t.room_shorthand || '')}" placeholder="Quick hallway shorthand (e.g. swapped HDMI, tested cast, all set)...">
         <button class="pd-mini-btn ok" data-tid="${pdAttr(t.id)}" data-site="${pdAttr(siteName)}" data-room="${pdAttr(t.room_display || '')}" onclick="pdRoomDone(this.dataset.tid, this.dataset.site, this.dataset.room)">${t.room_done ? 'Update Shorthand' : '✓ Room Done (Queue Notes)'}</button>
+      </div>
+      <div class="pd-chip-bar">
+        ${['Tested & working', 'Replaced cable/dock', 'Rebooted/reconnected', 'Swapped loaner', 'User confirmed — close'].map(lbl =>
+          `<button type="button" class="pd-chip-btn" data-tid="${pdAttr(t.id)}" data-lbl="${pdAttr(lbl)}" onclick="pdApplyShorthandChip(this.dataset.tid, this.dataset.lbl)">+ ${esc(lbl)}</button>`
+        ).join('')}
       </div>` : ''}
     </div>`;
 }
@@ -696,16 +768,36 @@ function renderPhaseD(data) {
   const bySite = {};
   cards.forEach(c => { bySite[c.site] = c; });
 
-  // Adaptive Temporal Copilot Auto-Follow & Hero Strip (Approved Option A + Milestone L Mobility Auto-Follow)
+  // Adaptive Temporal Copilot Auto-Follow & Moment-Actionable Hero (Approved Option A + Milestone L + HOT-20261215-011)
   const tc = pd.temporal_copilot || {};
+  const mc = pd.moment_cockpit || {};
   const cmt = pd.commitments || {};
   const mvs = pd.move_vs_stay || {};
   const ltMob = pd.live_teams_location || {};
+  const heroBox = document.getElementById('pd-temporal-hero');
+  if (heroBox) {
+    heroBox.className = 'pd-moment-hero' + (tc.phase ? ' phase-' + tc.phase : '');
+  }
   const tBadge = document.getElementById('pd-temporal-badge');
   const tSum = document.getElementById('pd-temporal-summary');
   const cPill = document.getElementById('pd-commitments-pill');
+  const mCtas = document.getElementById('pd-moment-ctas');
+  const rNow = document.getElementById('pd-right-now-strip');
   if (tBadge && tc.label) tBadge.textContent = tc.label;
   if (tSum && tc.summary) tSum.textContent = tc.summary;
+  if (mCtas) {
+    const ctas = mc.ctas || [];
+    mCtas.innerHTML = ctas.map(btn => {
+      const cls = btn.style === 'primary' ? 'btn primary' : (btn.style === 'ok' ? 'pd-mini-btn ok' : (btn.style === 'warn' ? 'pd-mini-btn warn' : 'pd-mini-btn'));
+      return `<button type="button" class="${cls}" style="padding:5px 10px;font-size:0.8rem" data-act="${pdAttr(btn.action||'')}" data-site="${pdAttr(btn.site||'')}" data-url="${pdAttr(btn.url||'')}" onclick="pdRunMomentCta(this.dataset.act, this.dataset.site, this.dataset.url)">${esc(btn.label)}</button>`;
+    }).join('');
+  }
+  if (rNow) {
+    const nowItems = mc.right_now || [];
+    rNow.innerHTML = nowItems.map(it =>
+      `<span class="pd-now-pill kind-${esc(it.kind || 'info')}">${esc(it.text)}</span>`
+    ).join('');
+  }
   if (cPill) {
     const pCnt = cmt.open_count || 0;
     const ecCnt = (cmt.easy_close || []).length;
@@ -1164,7 +1256,8 @@ function renderPhaseD(data) {
       ck.className = 'pd-cockpit' + (activeCard.is_current_site ? ' onsite' : '');
       const allTix = activeCard.tickets || [];
       const primeTix = allTix.filter(t => !t.checked && t.prime_driver);
-      const secondaryTix = allTix.filter(t => !t.checked && !t.prime_driver);
+      const secondaryTix = allTix.filter(t => !t.checked && !t.prime_driver && !t.deprioritized);
+      const batchTix = allTix.filter(t => !t.checked && !t.prime_driver && t.deprioritized);
       const doneTix = allTix.filter(t => t.checked);
 
       const stayBtns = [15, 30, 45, 60].map(m =>
@@ -1260,8 +1353,14 @@ function renderPhaseD(data) {
             ${primeTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('')}
           </div>` : ''}
 
-        <div class="pd-section-title">➕ While You're Here — Secondary &amp; Batch (${secondaryTix.length})</div>
-        ${secondaryTix.length ? secondaryTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('') : '<div class="muted">No secondary tickets open at this site.</div>'}
+        <div class="pd-section-title">➕ While You're Here — Secondary (${secondaryTix.length})</div>
+        ${secondaryTix.length ? secondaryTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('') : '<div class="muted">No non-batch secondary tickets open at this site.</div>'}
+
+        ${batchTix.length ? `
+          <details ${(primeTix.length || secondaryTix.length) ? '' : 'open'} style="margin-top:8px">
+            <summary class="pd-section-title" style="cursor:pointer;margin:4px 0">💻 Batch Chromebook Repairs (${batchTix.length})</summary>
+            ${batchTix.map(t => pdRenderTicketRow(t, activeCard.site)).join('')}
+          </details>` : ''}
 
         ${doneTix.length ? `
           <details style="margin-top:10px">

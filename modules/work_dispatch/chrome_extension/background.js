@@ -198,12 +198,102 @@ function extractPageSnapshot(tabKind) {
 
   if (tabKind === "freshservice_status") {
     const alerts = [];
-    const lines = bodyText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 6 && l.length < 180);
-    const badRe = /\b(outage|degraded|disruption|incident|investigating|major|partial outage|service down|experiencing issues)\b/i;
-    const okRe = /\b(all systems operational|no incidents|operational)\b/i;
-    for (const ln of lines) {
-      if (badRe.test(ln) && !okRe.test(ln)) {
-        alerts.push({ title: ln, status: "active", url });
+    const seenKeys = new Set();
+    const badRe = /\b(outage|degraded|disruption|incident|investigating|identified|monitoring|major|partial outage|service down|experiencing issues|unavailable|maintenance)\b/i;
+    const okRe = /\b(all systems operational|no incidents|100%\s*operational|fully operational|resolved)\b/i;
+    const genericTitleRe = /^(?:active\s+)?(?:service\s+status\s+alert|service\s+alert|status\s+alert|investigating|identified|monitoring|incident|outage|degraded(?:\s+performance)?|major\s+outage|partial\s+outage)$/i;
+
+    const degradedComponents = [];
+    const seenComp = new Set();
+    for (const el of document.querySelectorAll("[data-component-status], .component-inner-container, .component-container, [class*='component-row'], [class*='componentStatus']")) {
+      const txt = (el.innerText || "").replace(/\s+/g, " ").trim();
+      if (!txt || txt.length > 140) continue;
+      const stAttr = (el.getAttribute("data-component-status") || "").toLowerCase();
+      if (stAttr === "operational" || okRe.test(txt)) continue;
+      if (stAttr || badRe.test(txt)) {
+        const compName = txt.replace(/\b(degraded\s+performance|partial\s+outage|major\s+outage|under\s+maintenance|operational)\b/ig, "").replace(/[-:|]+$/g, "").trim();
+        if (compName && !seenComp.has(compName.toLowerCase())) {
+          seenComp.add(compName.toLowerCase());
+          degradedComponents.push(compName);
+        }
+      }
+      if (degradedComponents.length >= 8) break;
+    }
+
+    const pushAlert = (obj) => {
+      const rawTitle = String(obj.title || "").replace(/\s+/g, " ").trim();
+      if (!rawTitle || okRe.test(rawTitle)) return;
+      const key = `${rawTitle.toLowerCase().slice(0, 70)}|${String(obj.summary || "").toLowerCase().slice(0, 50)}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      alerts.push({
+        title: rawTitle.slice(0, 180),
+        status: obj.status || "active",
+        status_phase: obj.status_phase || "",
+        severity: obj.severity || "",
+        service: obj.service || "",
+        affected_components: Array.isArray(obj.affected_components) ? obj.affected_components.slice(0, 6) : degradedComponents.slice(0, 6),
+        summary: String(obj.summary || "").replace(/\s+/g, " ").trim().slice(0, 320),
+        who_affected: String(obj.who_affected || "").replace(/\s+/g, " ").trim().slice(0, 180),
+        updated_at: String(obj.updated_at || "").trim().slice(0, 64),
+        url: obj.url || url,
+        source: "status_page",
+      });
+    };
+
+    const incidentEls = Array.from(document.querySelectorAll(
+      ".unresolved-incident, .incident-container, .incident, .status-incident, [class*='incident-card'], [role='alert'], article"
+    ));
+    for (const el of incidentEls) {
+      const rawText = (el.innerText || "").trim();
+      if (!rawText || rawText.length < 10 || okRe.test(rawText.slice(0, 140))) continue;
+      if (!badRe.test(rawText) && !el.matches(".unresolved-incident, [role='alert']")) continue;
+      const headEl = el.querySelector("h1, h2, h3, h4, .incident-title, .actual-title, a[href*='incident'], strong");
+      let incTitle = ((headEl && headEl.innerText) || "").replace(/\s+/g, " ").trim();
+      const linesIn = rawText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 3);
+      if (!incTitle || genericTitleRe.test(incTitle)) {
+        const better = linesIn.find((l) => !genericTitleRe.test(l) && l.length > 8);
+        if (better) incTitle = better;
+      }
+      const phaseMatch = rawText.match(/\b(Investigating|Identified|Monitoring|Major Outage|Partial Outage|Degraded Performance|Service Disruption|Under Maintenance)\b/i);
+      const timeEl = el.querySelector("time, .update-timestamp, [data-timestamp], small");
+      const timeTxt = ((timeEl && (timeEl.getAttribute("datetime") || timeEl.innerText)) || "").replace(/\s+/g, " ").trim();
+      const bodyLines = linesIn.filter((l) => l !== incTitle && l !== timeTxt && !genericTitleRe.test(l)).slice(0, 4);
+      const linkEl = el.querySelector("a[href^='http']");
+      const sev = /\bmajor\b|\bdown\b|\bunavailable\b/i.test(rawText) ? "critical" : (/\bmaintenance\b/i.test(rawText) ? "maintenance" : "degraded");
+      pushAlert({
+        title: incTitle || linesIn[0] || "Active Service Incident",
+        status_phase: phaseMatch ? phaseMatch[1] : "Active",
+        severity: sev,
+        service: degradedComponents.slice(0, 3).join(", "),
+        affected_components: degradedComponents,
+        summary: bodyLines.join(" — "),
+        updated_at: timeTxt,
+        url: (linkEl && linkEl.href) ? linkEl.href : url,
+      });
+      if (alerts.length >= 5) break;
+    }
+
+    if (!alerts.length) {
+      const lines = bodyText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 4 && l.length < 220);
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i];
+        if (!badRe.test(ln) || okRe.test(ln)) continue;
+        const win = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 4))
+          .filter((x) => !okRe.test(x));
+        const bestTitle = win.find((x) => !genericTitleRe.test(x) && x.length > 8) || ln;
+        const extraCtx = win.filter((x) => x !== bestTitle && !genericTitleRe.test(x)).slice(0, 3).join(" — ");
+        const phaseM = win.join(" ").match(/\b(Investigating|Identified|Monitoring|Major Outage|Partial Outage|Degraded Performance|Service Disruption|Under Maintenance)\b/i);
+        pushAlert({
+          title: bestTitle,
+          status_phase: phaseM ? phaseM[1] : "Active",
+          severity: /\bmajor\b|\bdown\b/i.test(win.join(" ")) ? "critical" : "degraded",
+          service: degradedComponents.slice(0, 3).join(", "),
+          affected_components: degradedComponents,
+          summary: extraCtx,
+          url,
+        });
+        if (alerts.length >= 5) break;
       }
     }
     return { needs_login: false, url, outage_alerts: alerts.slice(0, 5) };

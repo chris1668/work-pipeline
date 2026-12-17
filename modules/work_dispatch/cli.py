@@ -783,8 +783,30 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     assert "viewport-fit=cover" in rendered_html and "overflow-x:clip" in rendered_html, "Mobile zero-overflow viewport lock missing on Dashboard!"
                     assert "Pin Current View" in rendered_html and "Why This Start:" in rendered_html and "pd-move-vs-stay-vehicle" in rendered_html, "Mobility auto-follow / provenance UI missing!"
                     assert "pd-pin-view-btn" in rendered_html and "pd-start-conflict-banner" in rendered_html and "EventSource" in rendered_html, "Mobility SSE auto-follow UI missing!"
+                    assert "Field Copilot" in rendered_html and "wp-theme-toggle" in rendered_html and "pd-moment-ctas" in rendered_html and "pdApplyShorthandChip" in rendered_html, "HOT-20261215-011 Dispatch branding / moment-actionable UI missing!"
                     assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "minmax(min(100%" in pcu.INSIGHTS_HTML, "Mobile responsive grid missing on Insights!"
                     assert "viewport-fit=cover" in kbu.KB_STUDIO_HTML and "minmax(min(100%" in kbu.KB_STUDIO_HTML, "Mobile responsive grid missing on KB Studio!"
+
+                    # (f) HOT-20261215-011: Informative Service Outage Alert enrichment + ack + Moment Cockpit heading_to
+                    eng.ingest_payload(prof_ml, {
+                        "tab_id": "freshservice_status",
+                        "outage_alerts": [
+                            {"title": "Investigating", "status": "active", "url": "https://status.freshservice.com"},
+                            {"title": "Campus Wi-Fi intermittent at Feeder Middle School", "status": "active", "severity": "major", "summary": "APs dropping clients in 200 wing.", "affected_components": ["Campus Wireless"]},
+                        ],
+                    })
+                    pd.apply_route_override(prof_ml, {"action": "heading_to", "site": "Feeder Middle School"})
+                    plan_out = eng.build_daily_plan(prof_ml, safe_screen=False)
+                    oa_list = plan_out["outage_alerts"]
+                    assert len(oa_list) == 2 and oa_list[0]["service"] == "Freshservice / Helpdesk Portal", oa_list
+                    assert oa_list[0]["what_happening"] and oa_list[0]["who_affected"] and oa_list[0]["how_affected"], f"Outage must include What/Who/How: {oa_list[0]}"
+                    assert "Feeder Middle School" in oa_list[1]["affected_sites"] and "6003" in oa_list[1]["related_ticket_ids"], f"Outage site/ticket cross-ref failed: {oa_list[1]}"
+                    mc_now = plan_out["phase_d"]["moment_cockpit"]
+                    assert plan_out["phase_d"]["temporal_copilot"]["phase"] == "in_transit_corridor", plan_out["phase_d"]["temporal_copilot"]
+                    assert mc_now["ctas"] and any(c["action"] == "set_current" for c in mc_now["ctas"]), f"In-transit moment CTAs missing: {mc_now}"
+                    pd.apply_route_override(prof_ml, {"action": "ack_outage", "outage_id": oa_list[0]["id"]})
+                    plan_ack = eng.build_daily_plan(prof_ml, safe_screen=False)
+                    assert plan_ack["outage_alerts"][0]["acknowledged"] is True, "Outage acknowledgement failed to persist!"
                 finally:
                     tsrv.shutdown()
                     tsrv.server_close()

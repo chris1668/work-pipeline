@@ -1,18 +1,18 @@
 """Phase C.2 Web UI: Impact-Weighted Ticket Metrics, Ticket-Type Mix, PD Tracker & Android Geofence Hub."""
 from __future__ import annotations
 
-from modules.work_kb.studio_ui import build_unified_nav
+from modules.work_kb.studio_ui import FIELD_COPILOT_FAVICON_URI, build_unified_nav
 
 INSIGHTS_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Metrics, PD &amp; Geofence — WorkPipeline</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E">
+<title>Metrics, PD &amp; Geofence — WorkPipeline Field Copilot</title>
+<link rel="icon" type="image/svg+xml" href=\"""" + FIELD_COPILOT_FAVICON_URI + """\">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-:root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--purple:#a371f7}
+:root{--bg:#0a1224;--panel:#121e36;--card:#182746;--border:#243554;--text:#f8fafc;--muted:#94a3b8;--accent:#38bdf8;--ok:#3fb950;--warn:#f59e0b;--bad:#f85149;--purple:#a371f7}
 *{box-sizing:border-box}
 html,body{max-width:100%;overflow-x:clip}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}

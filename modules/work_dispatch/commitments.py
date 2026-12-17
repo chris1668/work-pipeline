@@ -387,6 +387,7 @@ def resolve_temporal_phase(
     move_vs_stay: dict[str, Any] | None = None,
     completed_or_departed_count: int = 0,
     next_site: str = "",
+    heading_site: str = "",
 ) -> dict[str, str]:
     """Resolve the zero-click Mobility & Temporal Copilot phase across:
     Morning Pre-Launch -> In-Transit Corridor -> On-Site Building Cockpit -> Between-Stops Move-vs-Stay -> Desk / EOD.
@@ -408,6 +409,13 @@ def resolve_temporal_phase(
             "label": f"🏫 ON-SITE COCKPIT • {current_site}",
             "recommended_mode": "onsite",
             "summary": "Geofence active — room execution, site promise recall & Move-vs-Stay advisor engaged.",
+        }
+    if heading_site:
+        return {
+            "phase": "in_transit_corridor",
+            "label": f"🚗 EN ROUTE • {heading_site}",
+            "recommended_mode": "vehicle",
+            "summary": f"Rolling to {heading_site} — tap 'I\\'m Here' on arrival, or check trunk gear & corridor drops along the way.",
         }
     if live_teams_location and live_teams_location.get("site"):
         lt_site = str(live_teams_location["site"])
@@ -482,4 +490,121 @@ def resolve_temporal_phase(
         "label": "🧭 BETWEEN-STOPS MOVE-VS-STAY",
         "recommended_mode": "vehicle",
         "summary": "Between stops — next target, timeline slack & staged deliveries active.",
+    }
+
+
+def build_moment_cockpit(
+    *,
+    temporal_copilot: dict[str, Any],
+    active_card: dict[str, Any] | None,
+    next_card: dict[str, Any] | None,
+    today_cards: list[dict[str, Any]],
+    on_site_geofence: bool,
+    current_site: str,
+    heading_site: str,
+    move_vs_stay: dict[str, Any],
+    commitments_view: dict[str, Any],
+    staged_deliveries: list[dict[str, Any]],
+    pending_notes_count: int,
+    maps_url: str,
+) -> dict[str, Any]:
+    """Build actionable, in-the-moment headline, 1-tap CTAs, and Right-Now checklist for the current movement state."""
+    phase = str(temporal_copilot.get("phase") or "between_stops_move_vs_stay")
+    target_card = active_card or next_card or (today_cards[0] if today_cards else None)
+    target_site = str((target_card or {}).get("site") or current_site or heading_site or "")
+    next_site = str((next_card or {}).get("site") or move_vs_stay.get("next_site") or "")
+    if not next_site and len(today_cards) > 1 and target_site:
+        other = next((c for c in today_cards if str(c.get("site") or "").lower() != target_site.lower()), None)
+        next_site = str((other or {}).get("site") or "")
+
+    right_now: list[dict[str, str]] = []
+    if phase == "onsite_execution" and active_card:
+        rem_prime = [t for t in (active_card.get("tickets") or []) if not t.get("checked") and not t.get("room_done") and t.get("prime_driver")]
+        if rem_prime:
+            top_t = rem_prime[0]
+            rm = f"Rm {top_t['room_display']} • " if top_t.get("room_display") else ""
+            right_now.append({"kind": "prime", "text": f"Top room: {rm}#{top_t['id']} {str(top_t.get('subject_display') or '')[:42]}"})
+        site_proms = commitments_view.get("focus_site_promises") or []
+        if site_proms:
+            right_now.append({"kind": "promise", "text": f"Promise here: {str(site_proms[0].get('summary_display') or '')[:50]}"})
+        gear = active_card.get("gear_list") or []
+        if gear:
+            right_now.append({"kind": "gear", "text": f"Grab from trunk: {', '.join(gear[:3])}"})
+    else:
+        grab_dels = [d for d in staged_deliveries if d.get("recommendation_code") == "pick_up_today" or d.get("status_pill") == "grab_today"]
+        if grab_dels:
+            right_now.append({"kind": "delivery", "text": f"Grab SDS drop -> {grab_dels[0].get('destination_site')}: {str(grab_dels[0].get('item_summary') or '')[:40]}"})
+        if target_card and (target_card.get("gear_list") or []):
+            right_now.append({"kind": "gear", "text": f"Pack for {target_site}: {', '.join((target_card.get('gear_list') or [])[:3])}"})
+        if pending_notes_count:
+            right_now.append({"kind": "notes", "text": f"{pending_notes_count} finished room(s) ready to draft in Desk"})
+
+    easy_cnt = len(commitments_view.get("easy_close") or [])
+    if easy_cnt and len(right_now) < 3:
+        right_now.append({"kind": "easy_close", "text": f"{easy_cnt} easy-close ticket(s) waiting"})
+
+    ctas: list[dict[str, str]] = []
+    if phase == "onsite_execution" and target_site:
+        movement_pill = f"🏫 ON SITE • {target_site}"
+        if next_site:
+            ctas.append({"label": f"✓ Done Here -> {next_site}", "action": "site_done", "site": target_site, "style": "ok"})
+            ctas.append({"label": f"🚗 Rolling to {next_site}", "action": "heading_to", "site": next_site, "style": "primary"})
+        else:
+            ctas.append({"label": f"✓ Finish {target_site}", "action": "site_done", "site": target_site, "style": "ok"})
+        if pending_notes_count:
+            ctas.append({"label": f"💻 Draft Notes ({pending_notes_count})", "action": "mode_desk", "site": "", "style": ""})
+        else:
+            ctas.append({"label": "Leave Site", "action": "clear_current", "site": "", "style": ""})
+    elif phase == "in_transit_corridor":
+        transit_tgt = heading_site or target_site
+        movement_pill = f"🚗 EN ROUTE • {transit_tgt or 'Corridor'}"
+        if transit_tgt:
+            ctas.append({"label": f"📍 I'm at {transit_tgt}", "action": "set_current", "site": transit_tgt, "style": "ok"})
+        site_map = str((target_card or {}).get("site_maps_url") or maps_url or "")
+        if site_map:
+            ctas.append({"label": "🗺️ Open Maps", "action": "open_url", "url": site_map, "style": "primary"})
+        if transit_tgt:
+            ctas.append({"label": "Open Rooms", "action": "open_onsite", "site": transit_tgt, "style": ""})
+    elif phase == "between_stops_move_vs_stay":
+        mvs_dec = str(move_vs_stay.get("decision") or "")
+        movement_pill = f"🧭 MOVE OR STAY • {current_site or 'Corridor'}"
+        if on_site_geofence and current_site:
+            if mvs_dec == "roll_now" and next_site:
+                ctas.append({"label": f"🚗 Roll Now -> {next_site}", "action": "heading_to", "site": next_site, "style": "ok"})
+            elif next_site:
+                ctas.append({"label": f"✓ Done -> {next_site}", "action": "site_done", "site": current_site, "style": "ok"})
+            ctas.append({"label": "Stay & Open Rooms", "action": "open_onsite", "site": current_site, "style": ""})
+        elif next_site or target_site:
+            go_site = target_site or next_site
+            ctas.append({"label": f"🚗 Heading to {go_site}", "action": "heading_to", "site": go_site, "style": "primary"})
+            ctas.append({"label": f"📍 Arrived @ {go_site}", "action": "set_current", "site": go_site, "style": "ok"})
+        if pending_notes_count:
+            ctas.append({"label": f"💻 Desk Notes ({pending_notes_count})", "action": "mode_desk", "site": "", "style": ""})
+    elif phase == "desk_sweep":
+        movement_pill = f"💻 AT DESK • {pending_notes_count} Notes"
+        ctas.append({"label": "✨ Draft All Pending Notes", "action": "draft_all_pending", "site": "", "style": "ok"})
+        if target_site:
+            ctas.append({"label": f"🚗 Roll to {target_site}", "action": "heading_to", "site": target_site, "style": "primary"})
+    elif phase == "eod_tomorrow_lock":
+        movement_pill = "🌅 WRAP UP & TOMORROW"
+        if pending_notes_count:
+            ctas.append({"label": f"📝 Finish {pending_notes_count} Notes First", "action": "mode_desk", "site": "", "style": "warn"})
+        ctas.append({"label": "🌅 Lock Tomorrow Plan", "action": "mode_eod", "site": "", "style": "primary"})
+    else:
+        movement_pill = f"🚀 PRE-LAUNCH • {target_site or 'Planning Space'}"
+        if target_site:
+            ctas.append({"label": f"🚗 Roll Out -> {target_site}", "action": "heading_to", "site": target_site, "style": "primary"})
+            ctas.append({"label": f"📍 Already @ {target_site}", "action": "set_current", "site": target_site, "style": "ok"})
+        if maps_url:
+            ctas.append({"label": "🗺️ Full Route Maps", "action": "open_url", "url": maps_url, "style": ""})
+
+    return {
+        "phase": phase,
+        "movement_pill": movement_pill,
+        "target_site": target_site,
+        "next_site": next_site,
+        "headline": str(temporal_copilot.get("label") or "Field Copilot Active"),
+        "subtext": str(temporal_copilot.get("summary") or ""),
+        "ctas": ctas[:4],
+        "right_now": right_now[:3],
     }

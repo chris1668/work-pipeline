@@ -456,6 +456,8 @@ def default_route_overrides() -> dict[str, Any]:
         "dismissed_start_conflicts": [],
         "confirmed_likely_start_site": "",
         "delivery_statuses": {},
+        "heading_site": "",
+        "ack_outages": [],
     }
 
 
@@ -2924,6 +2926,7 @@ def build_phase_d_enrichment(
     )
     completed_or_departed_cnt = len(set(completed_map.keys()) | set(departures_map.keys()))
     next_target_site = next_card["site"] if next_card else (today_cards[0]["site"] if today_cards else "")
+    heading_site = "" if eff_cur_site else str(ov.get("heading_site") or "")
     temporal_copilot = _cmt.resolve_temporal_phase(
         now_mins=now_mins,
         workday_start_mins=workday_start_mins,
@@ -2937,6 +2940,21 @@ def build_phase_d_enrichment(
         move_vs_stay=move_vs_stay,
         completed_or_departed_count=completed_or_departed_cnt,
         next_site=next_target_site,
+        heading_site=heading_site,
+    )
+    moment_cockpit = _cmt.build_moment_cockpit(
+        temporal_copilot=temporal_copilot,
+        active_card=active_card_obj,
+        next_card=next_card,
+        today_cards=today_cards,
+        on_site_geofence=bool(eff_cur_site),
+        current_site=eff_cur_site,
+        heading_site=heading_site,
+        move_vs_stay=move_vs_stay,
+        commitments_view=commitments_view,
+        staged_deliveries=staged_deliveries,
+        pending_notes_count=len(pending_notes_list),
+        maps_url=maps_url,
     )
 
     # Plain-English "Why This Start" Provenance Strip
@@ -3012,6 +3030,8 @@ def build_phase_d_enrichment(
             "live_teams_location": live_teams_location,
             "mobility_autofollow": mobility_autofollow_cfg,
             "temporal_copilot": temporal_copilot,
+            "moment_cockpit": moment_cockpit,
+            "heading_site": heading_site,
             "move_vs_stay": move_vs_stay,
             "commitments": {
                 "open_promises": commitments_view["open_promises"],
@@ -3337,8 +3357,23 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
 
     if action == "clear_current":
         st["current_site"] = ""
+        ov["heading_site"] = ""
         eng.save_state(profile_dir, st)
         return {"ok": True, "action": "clear_current"}
+
+    if action in ("ack_outage", "unack_outage"):
+        aid = str(payload.get("outage_id") or "").strip()
+        if not aid:
+            return {"ok": False, "error": "outage_id is required."}
+        cur_ack = [str(x) for x in (ov.get("ack_outages") or []) if str(x).strip()]
+        if action == "ack_outage":
+            if aid not in cur_ack:
+                cur_ack.append(aid)
+        else:
+            cur_ack = [x for x in cur_ack if x != aid]
+        ov["ack_outages"] = cur_ack[-20:]
+        eng.save_state(profile_dir, st)
+        return {"ok": True, "action": action, "outage_id": aid, "ack_outages": ov["ack_outages"]}
 
     if action == "toggle_break":
         bnum = int(payload.get("break_num") or 1)
@@ -3432,9 +3467,22 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
             ov["added_sites"].append(site)
     elif action == "set_current":
         st["current_site"] = site
+        ov["heading_site"] = ""
         ov["arrivals"].setdefault(site, now_iso)
         ov["skipped_sites"] = [s for s in ov["skipped_sites"] if s.lower() != site.lower()]
         ov["completed_sites"].pop(site, None)
+    elif action == "heading_to":
+        prev_cur = str(st.get("current_site") or "").strip()
+        if prev_cur and prev_cur.lower() != site.lower():
+            ov["departures"][prev_cur] = now_iso
+        st["current_site"] = ""
+        ov["heading_site"] = site
+        ov["skipped_sites"] = [s for s in ov["skipped_sites"] if s.lower() != site.lower()]
+        ov["completed_sites"].pop(site, None)
+        if site not in ov["added_sites"]:
+            ov["added_sites"].append(site)
+        cur_order = [s for s in (ov.get("custom_order") or []) if s.lower() != site.lower()]
+        ov["custom_order"] = [site] + cur_order
     elif action == "set_stay":
         mins = int(payload.get("minutes") or 0)
         if mins <= 0:
@@ -3497,6 +3545,8 @@ def apply_route_override(profile_dir: pathlib.Path, payload: dict[str, Any]) -> 
         ov["skipped_sites"] = [s for s in ov["skipped_sites"] if s.lower() != site.lower()]
         if st.get("current_site", "").lower() == site.lower():
             st["current_site"] = ""
+        if str(ov.get("heading_site") or "").lower() == site.lower():
+            ov["heading_site"] = ""
         if ov.get("start_site", "").lower() == site.lower():
             ov["start_site"] = ""
     elif action == "site_reopen":

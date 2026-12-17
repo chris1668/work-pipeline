@@ -23,13 +23,7 @@ from modules.work_dispatch import commitments as cmt
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
 
-FAVICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
-    '<rect x="4" y="4" width="112" height="112" rx="24" fill="#0d1117" stroke="#30363d" stroke-width="3"/>'
-    '<path d="M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z" fill="none" stroke="#58a6ff" stroke-width="6"/>'
-    '<circle cx="60" cy="52" r="11" fill="#3fb950"/>'
-    '</svg>'
-)
+FAVICON_SVG = kbu.FIELD_COPILOT_SVG
 
 
 def get_or_create_token(profile_dir: pathlib.Path) -> str:
@@ -43,73 +37,91 @@ def get_or_create_token(profile_dir: pathlib.Path) -> str:
     return t
 
 
-DASHBOARD_HTML = r'''<!DOCTYPE html>
+_DASHBOARD_HTML_TMPL = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Work Dispatch — Field Hub</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='4' y='4' width='112' height='112' rx='24' fill='%230d1117' stroke='%2330363d' stroke-width='3'/%3E%3Cpath d='M60 20 C42 20 28 34 28 52 C28 74 60 100 60 100 C60 100 92 74 92 52 C92 34 78 20 60 20 Z' fill='none' stroke='%2358a6ff' stroke-width='6'/%3E%3Ccircle cx='60' cy='52' r='11' fill='%233fb950'/%3E%3C/svg%3E">
+<title>Field Copilot — Work Dispatch</title>
+<link rel="icon" type="image/svg+xml" href="__FAVICON_URI__">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-:root{--bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+:root{--bg:#0a1224;--panel:#121e36;--card:#182746;--border:#243554;--text:#f8fafc;--muted:#94a3b8;--accent:#38bdf8;--accent-2:#2dd4bf;--ok:#3fb950;--warn:#f59e0b;--bad:#f85149}
 *{box-sizing:border-box}
 html,body{max-width:100%;overflow-x:clip}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
-header{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
-h1{margin:0;font-size:1.15rem}
-.muted{color:var(--muted);font-size:0.85rem;overflow-wrap:anywhere}
-.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:0.75rem;font-weight:700;max-width:100%;overflow-wrap:anywhere}
+header{padding:11px 16px;background:linear-gradient(135deg,#0f1a33 0%,#162647 100%);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+html[data-wp-theme="daylight"] header{background:linear-gradient(135deg,#e0f2fe 0%,#f8fafc 100%);border-bottom-color:#cbd5e1}
+.fc-brand-lockup{display:flex;align-items:center;gap:10px;min-width:0}
+.fc-emblem{width:34px;height:34px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}
+.fc-emblem svg{width:34px;height:34px;display:block}
+h1{margin:0;font-size:1.08rem;letter-spacing:.1px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fc-zone-pill{font-size:0.78rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,.14);color:#7dd3fc;border:1px solid rgba(56,189,248,.38)}
+html[data-wp-theme="daylight"] .fc-zone-pill{color:#0369a1;background:rgba(2,132,199,.1)}
+.muted{color:var(--muted);font-size:0.84rem;overflow-wrap:anywhere}
+.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:0.74rem;font-weight:700;max-width:100%;overflow-wrap:anywhere}
 .P0,.bad{background:rgba(248,81,73,.2);color:#ff7b72;border:1px solid var(--bad)}
-.P1,.warn{background:rgba(210,153,34,.2);color:#e3b341;border:1px solid var(--warn)}
-.P2{background:rgba(88,166,255,.15);color:#79c0ff;border:1px solid var(--accent)}
+.P1,.warn{background:rgba(245,158,11,.2);color:#fbbf24;border:1px solid var(--warn)}
+.P2{background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid var(--accent)}
 .P3,.ok{background:rgba(63,185,80,.18);color:#56d364;border:1px solid var(--ok)}
-.banner{background:rgba(248,81,73,.18);border:1px solid var(--bad);color:#ffb4ae;padding:10px 14px;margin:12px 16px 0;border-radius:8px;font-weight:600;overflow-wrap:anywhere}
-nav.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 0}
-.tab-btn{background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
-.tab-btn.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
-main{padding:14px 16px 40px;max-width:1180px;margin:0 auto;width:100%}
+.banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);color:#fecaca;padding:10px 14px;margin:10px 16px 0;border-radius:10px;font-weight:500;overflow-wrap:anywhere}
+.pd-outage-wrap{display:flex;flex-direction:column;gap:8px;max-width:1180px;margin:10px auto 0;width:calc(100% - 32px)}
+.pd-outage-subcard{background:rgba(10,18,36,.72);border:1px solid rgba(248,81,73,.42);border-radius:9px;padding:10px 12px}
+.pd-outage-subcard.degraded{border-color:rgba(245,158,11,.55)}
+.pd-outage-subcard.maintenance{border-color:rgba(56,189,248,.5)}
+.pd-outage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin-top:8px;font-size:0.83rem}
+.pd-outage-cell{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:7px 9px}
+html[data-wp-theme="daylight"] .pd-outage-cell{background:#f8fafc;border-color:#e2e8f0}
+.pd-outage-label{font-size:0.71rem;text-transform:uppercase;letter-spacing:.05em;font-weight:700;color:var(--muted);margin-bottom:2px}
+nav.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 0;max-width:1180px;margin:0 auto;width:100%}
+.tab-btn{background:var(--panel);color:var(--muted);border:1px solid var(--border);padding:7px 13px;border-radius:8px;cursor:pointer;font-weight:600;font-size:0.84rem}
+.tab-btn:hover{border-color:var(--accent);color:var(--text)}
+.tab-btn.active{background:var(--accent);color:#081020;border-color:var(--accent)}
+main{padding:12px 16px 40px;max-width:1180px;margin:0 auto;width:100%}
 .pane{display:none}.pane.active{display:block}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;min-width:0}
-.site-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;min-width:0}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:13px;margin-bottom:12px;min-width:0}
+.site-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px;margin-bottom:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-width:0}
 .row>*,.ticket-row>*{min-width:0}
-.btn{background:#21262d;color:var(--text);border:1px solid var(--border);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:0.85rem;text-decoration:none}
+.btn{background:#182746;color:var(--text);border:1px solid var(--border);padding:6px 11px;border-radius:7px;cursor:pointer;font-size:0.83rem;text-decoration:none;font-weight:600}
 .btn:hover{border-color:var(--accent)}
-.btn.primary{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:700}
+.btn.primary{background:var(--accent);color:#081020;border-color:var(--accent);font-weight:700}
 .btn.danger{border-color:var(--bad);color:#ff7b72}
-.ticket-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #262c36;overflow-wrap:anywhere}
+.ticket-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere}
 .ticket-row.done{opacity:.5;text-decoration:line-through}
 .ticket-row input[type=checkbox]{width:18px;height:18px;margin-top:3px;cursor:pointer;flex-shrink:0}
 a{color:var(--accent);overflow-wrap:anywhere}
 code{overflow-wrap:anywhere}
-input[type=text],textarea{width:100%;max-width:100%;background:#0d1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font-family:inherit}
-pre.box{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.86rem;overflow:auto;max-width:100%}
+input[type=text],textarea{width:100%;max-width:100%;background:#080e1d;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px;font-family:inherit}
+pre.box{background:#080e1d;border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.86rem;overflow:auto;max-width:100%}
 .pill-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
-.pill{background:#21262d;border:1px solid var(--border);padding:3px 9px;border-radius:14px;font-size:0.8rem;max-width:100%;overflow-wrap:anywhere}
+.pill{background:#182746;border:1px solid var(--border);padding:3px 9px;border-radius:14px;font-size:0.79rem;max-width:100%;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <h1>Work Dispatch — <span id="zone-name">Field Zone</span></h1>
-    <div class="muted" id="meta-line">Loading...</div>
+  <div class="fc-brand-lockup">
+    <span class="fc-emblem" aria-hidden="true">__FIELD_SVG__</span>
+    <div>
+      <h1><span>Field Copilot</span> <span class="fc-zone-pill" id="zone-name">Field Zone</span> <span class="badge P2" id="header-movement-pill" style="display:none"></span></h1>
+      <div class="muted" id="meta-line">Loading...</div>
+    </div>
   </div>
   <div class="row">
     <button class="btn" id="safe-btn" onclick="toggleSafe()">Safe Screen: ON</button>
     <button class="btn" id="summer-btn" onclick="toggleSummerMode()">Summer Mode: OFF</button>
-    <a class="btn primary" id="maps-link" href="#" target="_blank" style="display:none">Open Route in Maps</a>
-    <button class="btn" onclick="loadState()">Refresh</button>
+    <a class="btn primary" id="maps-link" href="#" target="_blank" style="display:none">🗺️ Route Maps</a>
+    <button class="btn" onclick="loadState()">↻ Refresh</button>
   </div>
 </header>
 
-<div id="outage-banner" class="banner" style="display:none"></div>
+<div id="outage-banner" class="banner pd-outage-wrap" style="display:none"></div>
 
 <nav class="tabs">
-  <button class="tab-btn active" onclick="openTab('route',this)">1. Today's Route &amp; Sites</button>
-  <button class="tab-btn" onclick="openTab('queue',this)">2. Action Queue &amp; Drafts</button>
-  <button class="tab-btn" onclick="openTab('kb',this)">3. KB Mirror, Renewals &amp; 2nd Brain</button>
-  <button class="tab-btn" onclick="openTab('tabs',this)">4. 7-Tab Sync &amp; Controls</button>
+  <button class="tab-btn active" onclick="openTab('route',this)">1. Moment &amp; Route Copilot</button>
+  <button class="tab-btn" onclick="openTab('queue',this)">2. Action Queue &amp; AI Drafts</button>
+  <button class="tab-btn" onclick="openTab('kb',this)">3. KB Mirror &amp; 2nd Brain</button>
+  <button class="tab-btn" onclick="openTab('tabs',this)">4. Tab Sync &amp; Controls</button>
 </nav>
 
 <main>
@@ -270,11 +282,67 @@ function applyStatePayload(payload){
   const ml = document.getElementById('maps-link');
   if(STATE.google_maps_url){ ml.href = STATE.google_maps_url; ml.style.display='inline-block'; } else { ml.style.display='none'; }
 
+  const mp = document.getElementById('header-movement-pill');
+  const mc = (STATE.phase_d && STATE.phase_d.moment_cockpit) || {};
+  if(mp){
+    if(mc.movement_pill){ mp.textContent = mc.movement_pill; mp.style.display='inline-block'; }
+    else { mp.style.display='none'; }
+  }
+
   const ob = document.getElementById('outage-banner');
-  if((STATE.outage_alerts||[]).length){
-    ob.style.display='block';
-    ob.textContent = 'SERVICE STATUS ALERT: ' + STATE.outage_alerts.map(a=>a.title||a).join(' • ');
-  } else { ob.style.display='none'; }
+  const alerts = STATE.outage_alerts || [];
+  if(alerts.length){
+    ob.style.display='flex';
+    const activeAlerts = alerts.filter(a => !(a && typeof a === 'object' && a.acknowledged));
+    const ackAlerts = alerts.filter(a => a && typeof a === 'object' && a.acknowledged);
+    const cardHtml = activeAlerts.map(raw => {
+      const a = (raw && typeof raw === 'object') ? raw : { title: String(raw || 'Service Alert') };
+      const sevCls = a.severity === 'maintenance' ? 'maintenance' : (a.severity === 'degraded' ? 'degraded' : '');
+      const bdgCls = a.severity === 'maintenance' ? 'P2' : (a.severity === 'degraded' ? 'warn' : 'P0');
+      const sitesHtml = (a.affected_sites||[]).map(s =>
+        `<button type="button" class="pd-mini-btn" onclick="if(typeof pdSelectSite==='function')pdSelectSite(${JSON.stringify(s)}, true)">🏫 ${esc(s)}</button>`
+      ).join('');
+      const tixHtml = (a.related_ticket_ids||[]).map(tid => `<span class="badge P2">#${esc(tid)}</span>`).join('');
+      return `
+        <div class="pd-outage-subcard ${sevCls}">
+          <div class="row" style="align-items:flex-start">
+            <div>
+              <span class="badge ${bdgCls}">${esc(a.severity_label || 'SERVICE ALERT')}</span>
+              ${a.service ? `<span class="badge P2">${esc(a.service)}</span>` : ''}
+              ${a.status_phase ? `<span class="pill">${esc(a.status_phase)}</span>` : ''}
+              ${a.updated_at ? `<span class="muted" style="font-size:0.76rem">Updated ${esc(a.updated_at)}</span>` : ''}
+              <div style="font-weight:700;font-size:0.96rem;margin-top:4px">${esc(a.title || 'Active Service Incident')}</div>
+            </div>
+            <div class="row" style="gap:6px">
+              ${a.url ? `<a class="btn" style="padding:4px 9px;font-size:0.78rem" href="${esc(a.url)}" target="_blank" rel="noopener">Open Status ↗</a>` : ''}
+              ${a.id ? `<button type="button" class="btn" style="padding:4px 9px;font-size:0.78rem" onclick="if(typeof pdRouteAction==='function')pdRouteAction('ack_outage','',{outage_id:${JSON.stringify(a.id)}})">✓ Ack</button>` : ''}
+            </div>
+          </div>
+          <div class="pd-outage-grid">
+            <div class="pd-outage-cell">
+              <div class="pd-outage-label">What's Going On</div>
+              <div>${esc(a.what_happening || a.summary || a.title || 'Active service disruption.')}</div>
+            </div>
+            <div class="pd-outage-cell">
+              <div class="pd-outage-label">Who &amp; What's Affected</div>
+              <div>${esc(a.who_affected || 'Confirm affected users/sites via status page.')}</div>
+              ${(sitesHtml || tixHtml) ? `<div class="pill-list" style="margin:5px 0 0">${sitesHtml} ${tixHtml}</div>` : ''}
+            </div>
+            <div class="pd-outage-cell">
+              <div class="pd-outage-label">How It Affects Work &amp; Next Step</div>
+              <div>${esc(a.how_affected || '')}</div>
+              ${a.recommended_action ? `<div class="muted" style="margin-top:3px"><strong>Action:</strong> ${esc(a.recommended_action)}</div>` : ''}
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+    const ackHtml = ackAlerts.length ? `
+      <div class="row" style="font-size:0.8rem">
+        <span class="muted">✓ ${ackAlerts.length} acknowledged service alert(s): ${ackAlerts.map(x=>esc(x.service||x.title||'Alert')).join(', ')}</span>
+        <button type="button" class="btn" style="padding:3px 8px;font-size:0.75rem" onclick="if(typeof pdRouteAction==='function')pdRouteAction('unack_outage','',{outage_id:${JSON.stringify(ackAlerts[0].id||'')}})">Show Details</button>
+      </div>` : '';
+    ob.innerHTML = cardHtml + ackHtml;
+  } else { ob.style.display='none'; ob.innerHTML=''; }
 
   document.getElementById('meetings-list').innerHTML = (STATE.meetings||[]).length
     ? STATE.meetings.map(m=>`<span class="pill">${esc(m.time)} ${esc(m.title)}</span>`).join(' ')
@@ -438,6 +506,12 @@ async function toggleSummerMode() {
 </body>
 </html>
 '''
+
+DASHBOARD_HTML = (
+    _DASHBOARD_HTML_TMPL
+    .replace("__FAVICON_URI__", kbu.FIELD_COPILOT_FAVICON_URI)
+    .replace("__FIELD_SVG__", kbu.FIELD_COPILOT_SVG)
+)
 
 
 def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
