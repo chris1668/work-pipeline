@@ -937,6 +937,33 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     assert any(m["theme_kind"] == "winter_potluck" and m["is_tomorrow"] for m in pd_09["enriched_meetings"]), pd_09["enriched_meetings"]
                     assert any(d["day"] == "Fri" and d["assignee"] == "Sam" for d in pd_09["phone_support"]["days"]), pd_09["phone_support"]
                     assert "pd-phone-support-card" in rendered_html and "pd-potluck-card" in rendered_html and "pd-weather-strip" in rendered_html and "pdCycleSeason" in rendered_html, "HOT-20261215-009 UI hooks missing!"
+                    assert "wp-feedback-drawer" in rendered_html and "wpScrubPii" in rendered_html, "Zero-PII feedback widget missing from Dispatch root HTML!"
+
+                    syn_email = f"guest.{secrets.token_urlsafe(6).lower()}@example.org"
+                    req_fb1 = _ureq.Request(
+                        f"http://127.0.0.1:{tport}/api/feedback",
+                        data=json.dumps({
+                            "category": "sis_companion",
+                            "claimed_circle": "client",
+                            "title": "Classroom bell awareness",
+                            "text": f"Teacher {syn_email} 555-867-5309 needs passing-period dispatch quiet hours.",
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with _ureq.urlopen(req_fb1, timeout=5) as r_fb1:
+                        fb1 = json.loads(r_fb1.read().decode("utf-8"))
+                        assert fb1["ok"] is True and fb1["trust_tier"] == "casual_or_client" and fb1["governance_state"] == "QUARANTINED_INBOX", fb1
+                        assert "<EMAIL_REDACTED>" in fb1["item"]["clean_text"] and "<PHONE_REDACTED>" in fb1["item"]["clean_text"], fb1
+                        assert syn_email not in fb1["item"]["clean_text"], "Raw synthetic email leaked into feedback ledger!"
+
+                    with _ureq.urlopen(req_fb1, timeout=5) as r_fb2:
+                        fb2 = json.loads(r_fb2.read().decode("utf-8"))
+                        assert fb2["ok"] is True and fb2["deduplicated"] is True and fb2["occurrence_count"] == 2, fb2
+
+                    with _ureq.urlopen(f"http://127.0.0.1:{tport}/api/feedback", timeout=5) as r_fbg:
+                        fbg = json.loads(r_fbg.read().decode("utf-8"))
+                        assert fbg["ok"] is True and fbg["counts"]["quarantined_inbox"] == 1 and len(fbg["items"]) == 1, fbg
                 finally:
                     tsrv.shutdown()
                     tsrv.server_close()

@@ -21,6 +21,7 @@ from modules.work_dispatch import phase_d as pd
 from modules.work_dispatch import phase_d_ui as pdu
 from modules.work_dispatch import commitments as cmt
 from modules.work_dispatch import field_context as fc
+from modules.work_dispatch import feedback_widget as fbw
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -34,6 +35,7 @@ _CODE_SHA_FILES = (
     _REPO_ROOT / "modules" / "work_dispatch" / "engine.py",
     _REPO_ROOT / "modules" / "work_dispatch" / "commitments.py",
     _REPO_ROOT / "modules" / "work_dispatch" / "phase_c_ui.py",
+    _REPO_ROOT / "modules" / "work_dispatch" / "feedback_widget.py",
     _REPO_ROOT / "modules" / "work_kb" / "studio_ui.py",
 )
 
@@ -636,7 +638,8 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self.wfile.write(raw)
                 return
             if route == "/":
-                raw = kbu.inject_unified_nav(pdu.inject_phase_d_dashboard(DASHBOARD_HTML), active="dispatch").encode("utf-8")
+                raw_html = kbu.inject_unified_nav(pdu.inject_phase_d_dashboard(DASHBOARD_HTML), active="dispatch")
+                raw = fbw.inject_feedback_widget(raw_html).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
@@ -803,6 +806,9 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
             if self.path == "/api/health":
                 self._send_json(200, {"ok": True, "host": host, "port": port, "code_sha": _LIVE_CODE_SHA})
                 return
+            if route == "/api/feedback":
+                self._send_json(200, fbw.get_feedback_summary(profile_dir))
+                return
             self._send_json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:
@@ -938,6 +944,22 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self._send_json(200, {"ok": True, "weather": w_data})
             elif post_route == "/api/commitments":
                 self._send_json(200, cmt.manage_commitment(profile_dir, body))
+            elif post_route == "/api/feedback":
+                auth_email = str(
+                    self.headers.get("Cf-Access-Authenticated-User-Email")
+                    or self.headers.get("X-Authenticated-User-Email")
+                    or ""
+                ).strip()
+                client_ip = str((getattr(self, "client_address", ("", 0)) or ("", 0))[0]).strip()
+                is_proxied = bool(self.headers.get("Cf-Connecting-Ip") or self.headers.get("X-Forwarded-For"))
+                is_loopback = (client_ip in ("127.0.0.1", "::1")) and (not is_proxied)
+                fb_code, fb_res = fbw.record_dispatch_feedback(
+                    profile_dir,
+                    body,
+                    auth_email=auth_email,
+                    is_loopback=is_loopback,
+                )
+                self._send_json(fb_code, fb_res)
             elif post_route == "/api/route/reset":
                 self._send_json(200, pd.apply_route_override(profile_dir, {"action": "reset"}))
             elif post_route == "/api/clear":
