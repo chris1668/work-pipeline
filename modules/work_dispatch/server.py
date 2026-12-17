@@ -1,6 +1,7 @@
 """Loopback-only (127.0.0.1:8788) Work Dispatch Web Dashboard & Chrome Extension Receiver."""
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import urllib.parse
@@ -24,6 +25,51 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
 
 FAVICON_SVG = kbu.FIELD_COPILOT_SVG
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_CODE_SHA_FILES = (
+    _REPO_ROOT / "modules" / "work_dispatch" / "server.py",
+    _REPO_ROOT / "modules" / "work_dispatch" / "phase_d_ui.py",
+    _REPO_ROOT / "modules" / "work_dispatch" / "phase_d.py",
+    _REPO_ROOT / "modules" / "work_dispatch" / "engine.py",
+    _REPO_ROOT / "modules" / "work_dispatch" / "commitments.py",
+    _REPO_ROOT / "modules" / "work_dispatch" / "phase_c_ui.py",
+    _REPO_ROOT / "modules" / "work_kb" / "studio_ui.py",
+)
+
+
+def _compute_dispatch_code_sha() -> str:
+    h = hashlib.sha256()
+    for p in _CODE_SHA_FILES:
+        try:
+            h.update(p.name.encode("utf-8"))
+            h.update(p.read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:12]
+
+
+_LIVE_CODE_SHA = _compute_dispatch_code_sha()
+
+MANIFEST_JSON = json.dumps(
+    {
+        "name": "Field Copilot — Work Dispatch",
+        "short_name": "Field Copilot",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0a1224",
+        "theme_color": "#0a1224",
+        "description": "Moment-actionable mobile field dispatch, route advisor & service outage radar.",
+        "icons": [
+            {
+                "src": "/favicon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable",
+            }
+        ],
+    },
+    indent=2,
+)
 
 
 def get_or_create_token(profile_dir: pathlib.Path) -> str:
@@ -42,7 +88,11 @@ _DASHBOARD_HTML_TMPL = r'''<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1224">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Field Copilot">
 <title>Field Copilot — Work Dispatch</title>
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="__FAVICON_URI__">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>
@@ -66,6 +116,8 @@ html[data-wp-theme="daylight"] .fc-zone-pill{color:#0369a1;background:rgba(2,132
 .P3,.ok{background:rgba(63,185,80,.18);color:#56d364;border:1px solid var(--ok)}
 .banner{background:rgba(248,81,73,.14);border:1px solid var(--bad);color:#fecaca;padding:10px 14px;margin:10px 16px 0;border-radius:10px;font-weight:500;overflow-wrap:anywhere}
 .pd-outage-wrap{display:flex;flex-direction:column;gap:8px;max-width:1180px;margin:10px auto 0;width:calc(100% - 32px)}
+.pd-outage-wrap.all-ack{background:rgba(63,185,80,.08);border-color:rgba(63,185,80,.35);color:var(--text)}
+html[data-wp-theme="daylight"] .pd-outage-wrap.all-ack{background:#f0fdf4;border-color:#86efac;color:#14532d}
 .pd-outage-subcard{background:rgba(10,18,36,.72);border:1px solid rgba(248,81,73,.42);border-radius:9px;padding:10px 12px}
 .pd-outage-subcard.degraded{border-color:rgba(245,158,11,.55)}
 .pd-outage-subcard.maintenance{border-color:rgba(56,189,248,.5)}
@@ -295,12 +347,13 @@ function applyStatePayload(payload){
     ob.style.display='flex';
     const activeAlerts = alerts.filter(a => !(a && typeof a === 'object' && a.acknowledged));
     const ackAlerts = alerts.filter(a => a && typeof a === 'object' && a.acknowledged);
+    ob.classList.toggle('all-ack', activeAlerts.length === 0 && ackAlerts.length > 0);
     const cardHtml = activeAlerts.map(raw => {
       const a = (raw && typeof raw === 'object') ? raw : { title: String(raw || 'Service Alert') };
       const sevCls = a.severity === 'maintenance' ? 'maintenance' : (a.severity === 'degraded' ? 'degraded' : '');
       const bdgCls = a.severity === 'maintenance' ? 'P2' : (a.severity === 'degraded' ? 'warn' : 'P0');
       const sitesHtml = (a.affected_sites||[]).map(s =>
-        `<button type="button" class="pd-mini-btn" onclick="if(typeof pdSelectSite==='function')pdSelectSite(${JSON.stringify(s)}, true)">🏫 ${esc(s)}</button>`
+        `<button type="button" class="pd-mini-btn" data-site="${esc(s)}" onclick="if(typeof pdSelectSite==='function')pdSelectSite(this.dataset.site, true)">🏫 ${esc(s)}</button>`
       ).join('');
       const tixHtml = (a.related_ticket_ids||[]).map(tid => `<span class="badge P2">#${esc(tid)}</span>`).join('');
       return `
@@ -315,7 +368,7 @@ function applyStatePayload(payload){
             </div>
             <div class="row" style="gap:6px">
               ${a.url ? `<a class="btn" style="padding:4px 9px;font-size:0.78rem" href="${esc(a.url)}" target="_blank" rel="noopener">Open Status ↗</a>` : ''}
-              ${a.id ? `<button type="button" class="btn" style="padding:4px 9px;font-size:0.78rem" onclick="if(typeof pdRouteAction==='function')pdRouteAction('ack_outage','',{outage_id:${JSON.stringify(a.id)}})">✓ Ack</button>` : ''}
+              ${a.id ? `<button type="button" class="btn" style="padding:4px 9px;font-size:0.78rem" data-outage-id="${esc(a.id)}" onclick="if(typeof pdRouteAction==='function')pdRouteAction('ack_outage','',{outage_id:this.dataset.outageId})">✓ Ack</button>` : ''}
             </div>
           </div>
           <div class="pd-outage-grid">
@@ -339,10 +392,10 @@ function applyStatePayload(payload){
     const ackHtml = ackAlerts.length ? `
       <div class="row" style="font-size:0.8rem">
         <span class="muted">✓ ${ackAlerts.length} acknowledged service alert(s): ${ackAlerts.map(x=>esc(x.service||x.title||'Alert')).join(', ')}</span>
-        <button type="button" class="btn" style="padding:3px 8px;font-size:0.75rem" onclick="if(typeof pdRouteAction==='function')pdRouteAction('unack_outage','',{outage_id:${JSON.stringify(ackAlerts[0].id||'')}})">Show Details</button>
+        <div class="row" style="gap:5px">${ackAlerts.map(x => `<button type="button" class="btn" style="padding:3px 8px;font-size:0.75rem" data-outage-id="${esc(x.id||'')}" onclick="if(typeof pdRouteAction==='function')pdRouteAction('unack_outage','',{outage_id:this.dataset.outageId})">Show ${esc(x.service||'Details')}</button>`).join('')}</div>
       </div>` : '';
     ob.innerHTML = cardHtml + ackHtml;
-  } else { ob.style.display='none'; ob.innerHTML=''; }
+  } else { ob.style.display='none'; ob.classList.remove('all-ack'); ob.innerHTML=''; }
 
   document.getElementById('meetings-list').innerHTML = (STATE.meetings||[]).length
     ? STATE.meetings.map(m=>`<span class="pill">${esc(m.time)} ${esc(m.title)}</span>`).join(' ')
@@ -563,6 +616,15 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self.end_headers()
                 self.wfile.write(raw)
                 return
+            if route == "/manifest.webmanifest":
+                raw = MANIFEST_JSON.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if route == "/":
                 raw = kbu.inject_unified_nav(pdu.inject_phase_d_dashboard(DASHBOARD_HTML), active="dispatch").encode("utf-8")
                 self.send_response(200)
@@ -720,7 +782,7 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self._send_json(200, {"ok": True, "ledger": cmt.load_ledger(profile_dir)})
                 return
             if self.path == "/api/health":
-                self._send_json(200, {"ok": True, "host": host, "port": port})
+                self._send_json(200, {"ok": True, "host": host, "port": port, "code_sha": _LIVE_CODE_SHA})
                 return
             self._send_json(404, {"error": "Not found"})
 

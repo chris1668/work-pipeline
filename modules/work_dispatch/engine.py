@@ -985,7 +985,7 @@ def format_morning_brief_text(brief: dict[str, Any]) -> str:
 _SERVICE_INFER_RULES: list[tuple[str, re.Pattern[str], str, str]] = [
     (
         "Freshservice / Helpdesk Portal",
-        re.compile(r"\b(freshservice|helpdesk|ticketing|service\s*desk|portal|support\s*portal|agent\s*ui)\b", re.I),
+        re.compile(r"\b(freshservice|status\.fresh|helpdesk|ticketing|service\s*desk|portal|support\s*portal|agent\s*ui)\b", re.I),
         "Technicians & staff submitting or updating tickets",
         "Ticket updates, portal loading, or new submissions may lag or fail; use cached Dispatch queue here and copy notes once restored.",
     ),
@@ -1003,13 +1003,13 @@ _SERVICE_INFER_RULES: list[tuple[str, re.Pattern[str], str, str]] = [
     ),
     (
         "Email / Teams & M365",
-        re.compile(r"\b(outlook|exchange|microsoft\s*365|m365|o365|teams|onedrive|sharepoint|email|mailflow)\b", re.I),
+        re.compile(r"\b(outlook|exchange|microsoft\s*365|m365|o365|teams|onedrive|sharepoint|email|mailflow|status\.cloud\.microsoft|status\.office)\b", re.I),
         "Staff, coordinators & office teams relying on email/Teams",
         "Messages, calendar invites, or Teams notifications may be delayed; verify urgent dispatches directly by phone if needed.",
     ),
     (
         "Google Workspace / Chromebooks",
-        re.compile(r"\b(google\s*workspace|classroom|drive|gmail|g\s*suite|chromebook\s*management|google\s*admin)\b", re.I),
+        re.compile(r"\b(google\s*workspace|appsstatus|classroom|drive|gmail|g\s*suite|chromebook\s*management|google\s*admin)\b", re.I),
         "Teachers & student Chromebook classrooms",
         "Drive docs, Classroom, or Chromebook enrollments may fail or time out until Google services stabilize.",
     ),
@@ -1061,10 +1061,11 @@ def enrich_outage_alerts(
         raw_who = clean_fn(str(obj.get("who_affected") or obj.get("impact") or "").strip())
         raw_how = clean_fn(str(obj.get("how_affected") or "").strip())
         raw_url = str(obj.get("url") or "").strip()
+        raw_page_title = clean_fn(str(obj.get("page_title") or "").strip())
         raw_updated = clean_fn(str(obj.get("updated_at") or "").strip())
         comps = [clean_fn(str(c)) for c in (obj.get("affected_components") or []) if str(c).strip()]
 
-        blob = f"{raw_title} {raw_summary} {raw_service} {' '.join(comps)} {raw_url}".strip()
+        blob = f"{raw_title} {raw_summary} {raw_service} {' '.join(comps)} {raw_url} {raw_page_title}".strip()
 
         inferred_service = raw_service or (", ".join(comps[:3]) if comps else "")
         default_who = "Check status page / zone tickets to confirm affected buildings"

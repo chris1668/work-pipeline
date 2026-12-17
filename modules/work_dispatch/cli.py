@@ -784,6 +784,15 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     assert "Pin Current View" in rendered_html and "Why This Start:" in rendered_html and "pd-move-vs-stay-vehicle" in rendered_html, "Mobility auto-follow / provenance UI missing!"
                     assert "pd-pin-view-btn" in rendered_html and "pd-start-conflict-banner" in rendered_html and "EventSource" in rendered_html, "Mobility SSE auto-follow UI missing!"
                     assert "Field Copilot" in rendered_html and "wp-theme-toggle" in rendered_html and "pd-moment-ctas" in rendered_html and "pdApplyShorthandChip" in rendered_html, "HOT-20261215-011 Dispatch branding / moment-actionable UI missing!"
+                    assert "/manifest.webmanifest" in rendered_html and 'onclick="' in rendered_html, "PWA manifest missing!"
+                    outage_js_slice = rendered_html.split("const ob = document.getElementById('outage-banner')", 1)[1].split("document.getElementById('meetings-list')", 1)[0]
+                    assert "JSON.stringify" not in outage_js_slice, "HTML attribute double-quote JSON.stringify regression in outage-banner!"
+                    with _ureq.urlopen(f"http://127.0.0.1:{tport}/api/health", timeout=5) as resp_hlth:
+                        hlth_obj = json.loads(resp_hlth.read().decode("utf-8"))
+                    assert hlth_obj.get("ok") and len(str(hlth_obj.get("code_sha") or "")) == 12, f"/api/health code_sha missing: {hlth_obj}"
+                    with _ureq.urlopen(f"http://127.0.0.1:{tport}/manifest.webmanifest", timeout=5) as resp_man:
+                        man_obj = json.loads(resp_man.read().decode("utf-8"))
+                    assert man_obj.get("short_name") == "Field Copilot", f"Manifest short_name mismatch: {man_obj}"
                     assert "viewport-fit=cover" in pcu.INSIGHTS_HTML and "minmax(min(100%" in pcu.INSIGHTS_HTML, "Mobile responsive grid missing on Insights!"
                     assert "viewport-fit=cover" in kbu.KB_STUDIO_HTML and "minmax(min(100%" in kbu.KB_STUDIO_HTML, "Mobile responsive grid missing on KB Studio!"
 
@@ -793,14 +802,16 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                         "outage_alerts": [
                             {"title": "Investigating", "status": "active", "url": "https://status.freshservice.com"},
                             {"title": "Campus Wi-Fi intermittent at Feeder Middle School", "status": "active", "severity": "major", "summary": "APs dropping clients in 200 wing.", "affected_components": ["Campus Wireless"]},
+                            {"title": "Service Status Alert", "status": "active", "url": "https://www.google.com/appsstatus/dashboard/", "page_title": "Google Workspace Status Dashboard"},
                         ],
                     })
                     pd.apply_route_override(prof_ml, {"action": "heading_to", "site": "Feeder Middle School"})
                     plan_out = eng.build_daily_plan(prof_ml, safe_screen=False)
                     oa_list = plan_out["outage_alerts"]
-                    assert len(oa_list) == 2 and oa_list[0]["service"] == "Freshservice / Helpdesk Portal", oa_list
+                    assert len(oa_list) == 3 and oa_list[0]["service"] == "Freshservice / Helpdesk Portal", oa_list
                     assert oa_list[0]["what_happening"] and oa_list[0]["who_affected"] and oa_list[0]["how_affected"], f"Outage must include What/Who/How: {oa_list[0]}"
                     assert "Feeder Middle School" in oa_list[1]["affected_sites"] and "6003" in oa_list[1]["related_ticket_ids"], f"Outage site/ticket cross-ref failed: {oa_list[1]}"
+                    assert oa_list[2]["service"] == "Google Workspace / Chromebooks", f"AppsStatus vendor inference failed: {oa_list[2]}"
                     mc_now = plan_out["phase_d"]["moment_cockpit"]
                     assert plan_out["phase_d"]["temporal_copilot"]["phase"] == "in_transit_corridor", plan_out["phase_d"]["temporal_copilot"]
                     assert mc_now["ctas"] and any(c["action"] == "set_current" for c in mc_now["ctas"]), f"In-transit moment CTAs missing: {mc_now}"

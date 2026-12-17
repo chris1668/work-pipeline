@@ -8,7 +8,10 @@ INSIGHTS_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1224">
+<meta name="apple-mobile-web-app-title" content="Field Copilot">
 <title>Metrics, PD &amp; Geofence — WorkPipeline Field Copilot</title>
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href=\"""" + FIELD_COPILOT_FAVICON_URI + """\">
 <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg">
 <style>

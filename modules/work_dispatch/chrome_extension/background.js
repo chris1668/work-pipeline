@@ -65,7 +65,7 @@ function classifyTab(tab) {
   if (u.includes("127.0.0.1:8788")) return null;
   if (u.includes("freshservice.com/a/tickets")) return "freshservice_tickets";
   if (u.includes("freshservice.com") && u.includes("/catalog")) return "service_catalog";
-  if (u.includes("status") && (u.includes("freshservice") || t.includes("status") || u.includes("statuspage"))) return "freshservice_status";
+  if (u.includes("appsstatus") || (u.includes("status") && (u.includes("freshservice") || u.includes("microsoft") || u.includes("office") || u.includes("google") || u.includes("clever") || u.includes("classlink") || t.includes("status") || u.includes("statuspage")))) return "freshservice_status";
   if (u.includes("outlook.office") || u.includes("outlook.cloud.microsoft")) return "outlook_web";
   if (u.includes("teams.microsoft.com") || u.includes("teams.cloud.microsoft")) return "teams_web";
   if (u.includes("onenote") || t.includes("onenote") || t.includes("day-to-day support")) return "second_brain_onenote";
@@ -236,6 +236,7 @@ function extractPageSnapshot(tabKind) {
         summary: String(obj.summary || "").replace(/\s+/g, " ").trim().slice(0, 320),
         who_affected: String(obj.who_affected || "").replace(/\s+/g, " ").trim().slice(0, 180),
         updated_at: String(obj.updated_at || "").trim().slice(0, 64),
+        page_title: title.slice(0, 120),
         url: obj.url || url,
         source: "status_page",
       });
