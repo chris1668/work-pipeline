@@ -173,6 +173,32 @@ def cmd_handoff(args, prof_name: str, profile_dir: pathlib.Path):
     print(f"  Brief: {res['brief_path']}")
 
 
+def cmd_configure_apps(args, prof_name: str, profile_dir: pathlib.Path):
+    cat = cm_engine.load_creator_catalog(profile_dir)
+    root = args.root or cat["effective_storage_root"]
+    try:
+        res = cm_engine.configure_gpu_and_scratch(
+            root,
+            profile_dir,
+            apply=args.apply,
+            allow_system_drive=args.allow_system_drive,
+        )
+    except ValueError as exc:
+        print(f"[Creator Configure-Apps] ERROR: {exc}")
+        raise SystemExit(2)
+    if args.json:
+        _emit(res, True)
+        return
+    mode = "APPLIED" if res["apply_mode"] else "STAGED"
+    gpu = res["gpu"]
+    print(
+        f"[Creator Configure-Apps | {mode}] Root={res['storage_root']} | GPU={gpu['recommended_vendor']} "
+        f"({gpu['recommended_vcodec']}, cycles={gpu['cycles_device']})"
+    )
+    print(f"  Manifest: {res['manifest_path']}")
+    print(f"  Applied={len(res['applied_files'])} | SkippedNotInstalled={len(res['skipped_not_installed'])}")
+
+
 def cmd_audit(args, prof_name: str, profile_dir: pathlib.Path):
     res = cm_engine.audit_workstation_profile(
         profile_dir,
@@ -255,6 +281,13 @@ def register_subparser(cm_parser):
     ho_p.add_argument("--include-raw", action="store_true")
     ho_p.add_argument("--json", action="store_true")
     ho_p.set_defaults(cm_func=cmd_handoff)
+
+    cfg_p = sub.add_parser("configure-apps", help="Probe GPU acceleration & stage/apply off-C: app scratch configs")
+    cfg_p.add_argument("--root", default="")
+    cfg_p.add_argument("--apply", action="store_true")
+    cfg_p.add_argument("--allow-system-drive", action="store_true")
+    cfg_p.add_argument("--json", action="store_true")
+    cfg_p.set_defaults(cm_func=cmd_configure_apps)
 
     aud_p = sub.add_parser("audit", help="Audit creator_maker profile compliance, off-C: guard, and binaries")
     aud_p.add_argument("--root", default="")

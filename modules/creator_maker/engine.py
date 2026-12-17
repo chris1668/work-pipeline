@@ -903,6 +903,333 @@ def build_downstream_handoff(
     }
 
 
+def probe_gpu_acceleration() -> dict[str, Any]:
+    """Probe local GPU encoders and acceleration capabilities without starting any daemon."""
+    ffmpeg_path = shutil.which("ffmpeg")
+    nvidia_smi_path = shutil.which("nvidia-smi")
+    encoders: list[str] = []
+    gpu_names: list[str] = []
+
+    if ffmpeg_path:
+        try:
+            proc = subprocess.run(
+                [ffmpeg_path, "-hide_banner", "-encoders"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            if proc.returncode == 0:
+                candidates = (
+                    "h264_nvenc",
+                    "hevc_nvenc",
+                    "av1_nvenc",
+                    "h264_amf",
+                    "hevc_amf",
+                    "h264_qsv",
+                    "hevc_qsv",
+                )
+                out_text = proc.stdout or ""
+                for enc in candidates:
+                    if re.search(rf"\b{re.escape(enc)}\b", out_text):
+                        encoders.append(enc)
+        except Exception:
+            pass
+
+    if nvidia_smi_path:
+        try:
+            proc = subprocess.run(
+                [nvidia_smi_path, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                for line in proc.stdout.splitlines():
+                    clean = line.strip()
+                    if clean:
+                        gpu_names.append(clean)
+        except Exception:
+            pass
+
+    if any(e.endswith("_nvenc") for e in encoders) or gpu_names:
+        vendor = "nvidia"
+        vcodec = "h264_nvenc" if "h264_nvenc" in encoders else "libx264"
+        hwaccel = "cuda"
+        cycles_device = "OPTIX" if any("rtx" in g.lower() for g in gpu_names) else "CUDA"
+        obs_encoder = "jim_nvenc"
+    elif any(e.endswith("_amf") for e in encoders):
+        vendor = "amd"
+        vcodec = "h264_amf"
+        hwaccel = "d3d11va"
+        cycles_device = "HIP"
+        obs_encoder = "amd_amf_h264"
+    elif any(e.endswith("_qsv") for e in encoders):
+        vendor = "intel"
+        vcodec = "h264_qsv"
+        hwaccel = "qsv"
+        cycles_device = "ONEAPI"
+        obs_encoder = "obs_qsv11"
+    else:
+        vendor = "cpu_fallback"
+        vcodec = "libx264"
+        hwaccel = "none"
+        cycles_device = "NONE"
+        obs_encoder = "obs_x264"
+
+    return {
+        "ffmpeg_available": bool(ffmpeg_path),
+        "nvidia_smi_available": bool(nvidia_smi_path),
+        "gpu_devices": gpu_names,
+        "detected_hw_encoders": encoders,
+        "recommended_vendor": vendor,
+        "recommended_vcodec": vcodec,
+        "recommended_hwaccel": hwaccel,
+        "cycles_device": cycles_device,
+        "obs_encoder": obs_encoder,
+    }
+
+
+def _upsert_ini_sections(raw_text: str, updates: dict[str, dict[str, str]]) -> str:
+    """Idempotently update [Section] key=value pairs in INI/CFG text while preserving unrelated entries."""
+    lines = raw_text.splitlines() if raw_text else []
+    pending: dict[str, dict[str, str]] = {
+        sec: dict(kv) for sec, kv in updates.items()
+    }
+    out_lines: list[str] = []
+    cur_sec: str | None = None
+
+    def _flush_section(sec_name: str | None) -> None:
+        if sec_name and sec_name in pending and pending[sec_name]:
+            for k, v in pending[sec_name].items():
+                out_lines.append(f"{k}={v}")
+            pending[sec_name].clear()
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            _flush_section(cur_sec)
+            cur_sec = stripped[1:-1].strip()
+            out_lines.append(line)
+            continue
+        if cur_sec and cur_sec in pending and "=" in line and not stripped.startswith(("#", ";")):
+            key = line.split("=", 1)[0].strip()
+            if key in pending[cur_sec]:
+                out_lines.append(f"{key}={pending[cur_sec].pop(key)}")
+                continue
+        out_lines.append(line)
+
+    _flush_section(cur_sec)
+
+    for sec, kv in pending.items():
+        if not kv:
+            continue
+        if out_lines and out_lines[-1].strip() != "":
+            out_lines.append("")
+        out_lines.append(f"[{sec}]")
+        for k, v in kv.items():
+            out_lines.append(f"{k}={v}")
+
+    return "\n".join(out_lines) + "\n"
+
+
+def configure_gpu_and_scratch(
+    root_path: pathlib.Path | str = "",
+    profile_dir: pathlib.Path | None = None,
+    *,
+    apply: bool = False,
+    allow_system_drive: bool = False,
+    app_data_root: pathlib.Path | str | None = None,
+    local_app_data_root: pathlib.Path | str | None = None,
+) -> dict[str, Any]:
+    """Generate off-C: GPU acceleration & scratch-disk configs; optionally patch existing app INI/CFGs with .bak backups."""
+    cat = load_creator_catalog(profile_dir)
+    target = pathlib.Path(os.path.abspath(str(root_path or cat["effective_storage_root"])))
+    ok, msg = validate_storage_root(target, allow_system_drive=allow_system_drive)
+    if not ok:
+        raise ValueError(msg)
+
+    gpu = probe_gpu_acceleration()
+    cfg_dir = target / "90_Scratch_Cache" / "app_configs"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+
+    obs_rec_dir = target / "01_Inbox_Captures" / "obs"
+    ffmpeg_dir = target / "90_Scratch_Cache" / "ffmpeg_proxies"
+    kdenlive_dir = target / "90_Scratch_Cache" / "kdenlive"
+    resolve_dir = target / "90_Scratch_Cache" / "resolve"
+    blender_dir = target / "90_Scratch_Cache" / "blender"
+    krita_dir = target / "90_Scratch_Cache" / "krita"
+    audacity_dir = target / "90_Scratch_Cache" / "audacity"
+    digikam_dir = target / "90_Scratch_Cache" / "digikam_db"
+
+    for d in (obs_rec_dir, ffmpeg_dir, kdenlive_dir, resolve_dir, blender_dir, krita_dir, audacity_dir, digikam_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    staged_files: dict[str, str] = {}
+
+    ffmpeg_ps1 = cfg_dir / "ffmpeg_hwaccel_env.ps1"
+    hw_line = f"-hwaccel {gpu['recommended_hwaccel']} " if gpu["recommended_hwaccel"] != "none" else ""
+    ffmpeg_ps1.write_text(
+        "\n".join([
+            "# Zero-daemon FFmpeg GPU & off-C: scratch preset (creator_maker)",
+            f"$env:CREATOR_ASSETS_ROOT = '{target}'",
+            f"$env:CREATOR_FFMPEG_PROXY_DIR = '{ffmpeg_dir}'",
+            f"$env:CREATOR_FFMPEG_VCODEC = '{gpu['recommended_vcodec']}'",
+            f"$env:CREATOR_FFMPEG_HWACCEL_ARGS = '{hw_line.strip()}'",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    staged_files["ffmpeg_ps1"] = str(ffmpeg_ps1)
+
+    obs_updates = {
+        "SimpleOutput": {
+            "FilePath": obs_rec_dir.as_posix(),
+            "RecFormat2": "mkv",
+            "RecEncoder": gpu["obs_encoder"],
+        },
+        "AdvOut": {
+            "RecFilePath": obs_rec_dir.as_posix(),
+            "RecFormat2": "mkv",
+            "RecEncoder": gpu["obs_encoder"],
+        },
+    }
+    obs_snippet = cfg_dir / "obs_paths_and_encoder.ini"
+    obs_snippet.write_text(_upsert_ini_sections("", obs_updates), encoding="utf-8")
+    staged_files["obs_ini_snippet"] = str(obs_snippet)
+
+    kdenlive_updates = {
+        "env": {
+            "defaultprojectfolder": (target / "02_Active_Projects").as_posix(),
+            "videothumbnails": "true",
+            "audiothumbnails": "true",
+            "proxy_folder": kdenlive_dir.as_posix(),
+            "capturefolder": obs_rec_dir.as_posix(),
+        },
+        "misc": {
+            "enable_gpu": "true" if gpu["recommended_vendor"] != "cpu_fallback" else "false",
+            "bypass_codec_check": "false",
+        },
+    }
+    kdenlive_snippet = cfg_dir / "kdenliverc.snippet"
+    kdenlive_snippet.write_text(_upsert_ini_sections("", kdenlive_updates), encoding="utf-8")
+    staged_files["kdenlive_snippet"] = str(kdenlive_snippet)
+
+    krita_updates = {
+        "General": {
+            "swaplocation": krita_dir.as_posix(),
+            "useOpenGL": "true",
+            "OpenGLRenderer": "auto",
+        },
+    }
+    krita_snippet = cfg_dir / "kritarc.snippet"
+    krita_snippet.write_text(_upsert_ini_sections("", krita_updates), encoding="utf-8")
+    staged_files["krita_snippet"] = str(krita_snippet)
+
+    audacity_updates = {
+        "Directories": {
+            "TempDir": str(audacity_dir),
+        },
+    }
+    audacity_snippet = cfg_dir / "audacity.cfg.snippet"
+    audacity_snippet.write_text(_upsert_ini_sections("", audacity_updates), encoding="utf-8")
+    staged_files["audacity_snippet"] = str(audacity_snippet)
+
+    blender_py = cfg_dir / "blender_cycles_gpu.py"
+    blender_py.write_text(
+        "\n".join([
+            "# Run on-demand: blender --background --python blender_cycles_gpu.py",
+            "import bpy",
+            "prefs = bpy.context.preferences",
+            f"prefs.filepaths.temporary_directory = r'{blender_dir}'",
+            "cycles_addon = prefs.addons.get('cycles')",
+            "if cycles_addon is not None:",
+            f"    cycles_addon.preferences.compute_device_type = '{gpu['cycles_device']}'",
+            "    cycles_addon.preferences.get_devices()",
+            "    for dev in cycles_addon.preferences.devices:",
+            "        dev.use = dev.type != 'CPU'",
+            "bpy.ops.wm.save_userpref()",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    staged_files["blender_py"] = str(blender_py)
+
+    roaming_base = pathlib.Path(app_data_root) if app_data_root else pathlib.Path(os.environ.get("APPDATA", ""))
+    local_base = pathlib.Path(local_app_data_root) if local_app_data_root else pathlib.Path(os.environ.get("LOCALAPPDATA", ""))
+
+    live_targets: list[tuple[str, pathlib.Path, dict[str, dict[str, str]]]] = []
+    if str(roaming_base):
+        obs_profiles = roaming_base / "obs-studio" / "basic" / "profiles"
+        if obs_profiles.exists():
+            for ini_p in sorted(obs_profiles.glob("*/basic.ini")):
+                live_targets.append((f"obs:{ini_p.parent.name}", ini_p, obs_updates))
+        live_targets.append(("audacity", roaming_base / "audacity" / "audacity.cfg", audacity_updates))
+        live_targets.append(("kdenlive_roaming", roaming_base / "kdenlive" / "kdenliverc", kdenlive_updates))
+    if str(local_base):
+        live_targets.append(("kdenlive_local", local_base / "kdenliverc", kdenlive_updates))
+        live_targets.append(("krita", local_base / "kritarc", krita_updates))
+
+    applied_files: list[dict[str, str]] = []
+    skipped_not_installed: list[str] = []
+
+    for app_key, cfg_file, updates in live_targets:
+        if not cfg_file.exists():
+            skipped_not_installed.append(f"{app_key} ({cfg_file})")
+            continue
+        if not apply:
+            continue
+        orig_text = cfg_file.read_text(encoding="utf-8-sig", errors="replace")
+        bak_path = cfg_file.with_name(f"{cfg_file.name}.bak")
+        if not bak_path.exists():
+            bak_path.write_text(orig_text, encoding="utf-8")
+        new_text = _upsert_ini_sections(orig_text, updates)
+        cfg_file.write_text(new_text, encoding="utf-8")
+        applied_files.append({
+            "app": app_key,
+            "config_path": str(cfg_file),
+            "backup_path": str(bak_path),
+        })
+
+    manifest_path = cfg_dir / "creator_gpu_scratch.json"
+    manifest_payload = {
+        "schema_version": 1,
+        "updated_at": _now_iso(),
+        "storage_root": str(target),
+        "idle_daemon_ram_mb": 0,
+        "apply_mode": bool(apply),
+        "gpu": gpu,
+        "scratch_paths": {
+            "obs_recordings": str(obs_rec_dir),
+            "ffmpeg_proxies": str(ffmpeg_dir),
+            "kdenlive": str(kdenlive_dir),
+            "davinci_resolve": str(resolve_dir),
+            "blender": str(blender_dir),
+            "krita": str(krita_dir),
+            "audacity": str(audacity_dir),
+            "digikam_db": str(digikam_dir),
+        },
+        "staged_files": staged_files,
+        "applied_files": applied_files,
+        "skipped_not_installed": skipped_not_installed,
+    }
+    _save_json(manifest_path, manifest_payload)
+    staged_files["manifest_json"] = str(manifest_path)
+
+    return {
+        "ok": True,
+        "storage_root": str(target),
+        "validation_message": msg,
+        "apply_mode": bool(apply),
+        "gpu": gpu,
+        "manifest_path": str(manifest_path),
+        "staged_files": staged_files,
+        "applied_files": applied_files,
+        "skipped_not_installed": skipped_not_installed,
+    }
+
+
 def audit_workstation_profile(
     profile_dir: pathlib.Path | None = None,
     *,
@@ -1050,9 +1377,44 @@ def run_creator_selftest() -> int:
         assert vid_pkt["ffmpeg_recipes"] and "90_Scratch_Cache" in vid_pkt["ffmpeg_recipes"][0]
         assert pathlib.Path(handoff["brief_path"]).exists()
 
-        # 7. Profile audit sanity
+        # 7. GPU acceleration & off-C: scratch-disk configurator (stage + mock --apply w/ .bak)
+        gpu_probe = probe_gpu_acceleration()
+        assert gpu_probe["recommended_vcodec"] in {"h264_nvenc", "h264_amf", "h264_qsv", "libx264"}
+        mock_roaming = tmp / "AppDataRoaming"
+        mock_local = tmp / "AppDataLocal"
+        (mock_roaming / "audacity").mkdir(parents=True, exist_ok=True)
+        (mock_roaming / "audacity" / "audacity.cfg").write_text("[Prefs]\nLocale=en\n", encoding="utf-8")
+        mock_local.mkdir(parents=True, exist_ok=True)
+        (mock_local / "kritarc").write_text("[General]\nswaplocation=C:\\Temp\n", encoding="utf-8")
+        (mock_local / "kdenliverc").write_text("[misc]\nenable_gpu=false\n", encoding="utf-8")
+
+        cfg_stage = configure_gpu_and_scratch(
+            ws,
+            cdir,
+            apply=False,
+            allow_system_drive=True,
+            app_data_root=mock_roaming,
+            local_app_data_root=mock_local,
+        )
+        assert cfg_stage["ok"] and pathlib.Path(cfg_stage["manifest_path"]).exists()
+        assert len(cfg_stage["applied_files"]) == 0, "Dry/stage mode must not mutate app config files"
+
+        cfg_apply = configure_gpu_and_scratch(
+            ws,
+            cdir,
+            apply=True,
+            allow_system_drive=True,
+            app_data_root=mock_roaming,
+            local_app_data_root=mock_local,
+        )
+        assert cfg_apply["ok"] and len(cfg_apply["applied_files"]) == 3
+        assert (mock_local / "kritarc.bak").exists() and (mock_roaming / "audacity" / "audacity.cfg.bak").exists()
+        krita_txt = (mock_local / "kritarc").read_text(encoding="utf-8")
+        assert "90_Scratch_Cache/krita" in krita_txt and "C:\\Temp" not in krita_txt
+
+        # 8. Profile audit sanity
         aud = audit_workstation_profile(cdir, root_path=ws, probe_installed=False)
         assert aud["idle_daemon_ram_mb"] == 0 and aud["workspace_initialized"] and aud["privacy_policy_enforced"]
 
-    print("[CREATOR-MAKER SELFTEST] ALL PASS (catalog, off-C: guard, WinGet/DSC, TagSpaces sidecars, runtime-secret DLP block, downstream handoff)")
+    print("[CREATOR-MAKER SELFTEST] ALL PASS (catalog, off-C: guard, WinGet/DSC, GPU/scratch config, TagSpaces sidecars, runtime-secret DLP block, downstream handoff)")
     return 0

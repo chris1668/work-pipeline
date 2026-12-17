@@ -1,0 +1,23 @@
+{
+  "templates": [
+    {
+      "id": "creator-tutorial-guide",
+      "file": "creator-tutorial-guide.html",
+      "source_file": "creator-tutorial-guide.html",
+      "folder": "",
+      "audience": "external",
+      "use_case": "Public accessible creator tutorial, video companion, and maker BOM article",
+      "headings": [
+        "h1",
+        "h2",
+        "h2",
+        "h2",
+        "h2"
+      ],
+      "a11y_pass": true,
+      "a11y_issues": [],
+      "a11y_warnings": [],
+      "manual_override": false
+    }
+  ]
+}
