@@ -302,9 +302,16 @@ function extractPageSnapshot(tabKind) {
 
   if (tabKind === "teams_web") {
     const comms_tasks = [];
+    const shortHash = (s) => {
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(36);
+    };
     // 1) Catch unread chats/channels from left sidebar with pinned / DM / channel metadata
     const items = Array.from(document.querySelectorAll("[data-tid*='chat-list-item'], [role='treeitem'], [role='listitem']"));
-    let idx = 0;
     for (const el of items) {
       const rawLines = (el.innerText || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       const txt = rawLines.join(" ").replace(/\s+/g, " ").trim();
@@ -318,10 +325,13 @@ function extractPageSnapshot(tabKind) {
       const isChannelNode = (el.getAttribute("role") === "treeitem" && !secAria.includes("chat")) || aria.includes("channel");
       const isDm = !isChannelNode && (url.includes("/chat") || secAria.includes("chat") || aria.includes("chat") || (el.getAttribute("data-tid") || "").includes("chat-list-item"));
       const channelName = (rawLines[0] || txt).slice(0, 80);
-      idx += 1;
+      const previewTxt = rawLines.slice(1).join(" ").trim() || txt;
+      const inlineSender = previewTxt.match(/^([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){0,2})\s*:\s+/);
+      const authorHint = isDm && !inlineSender ? channelName : (inlineSender ? inlineSender[1] : "");
       comms_tasks.push({
-        id: `teams-unread-${idx}-${txt.slice(0, 20).replace(/[^a-z0-9]/gi, "")}`,
+        id: `teams-unread-${shortHash(`${channelName}|${txt.slice(0, 80)}`)}`,
         source: "teams",
+        author: authorHint,
         channel_name: channelName,
         is_pinned: isPinned,
         is_dm: isDm,
@@ -390,7 +400,7 @@ function extractPageSnapshot(tabKind) {
       }
 
       messages.push({
-        author: author || "Participant",
+        author: author,
         time: timestamp,
         text,
         links,
@@ -420,20 +430,31 @@ function extractPageSnapshot(tabKind) {
   if (tabKind === "outlook_web") {
     const comms_tasks = [];
     const meetings = [];
-    // Unread mail rows (read-only)
-    const mailRows = Array.from(document.querySelectorAll("[role='option'][aria-label*='Unread'], [data-convid]"));
-    let idx = 0;
+    const shortHash = (s) => {
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(36);
+    };
+    // Unread mail rows ONLY (prevent read inbox rows from dumping as open tasks)
+    const mailRows = Array.from(document.querySelectorAll("[role='option'][aria-label*='Unread' i], [data-convid]"));
+    const seenMail = new Set();
     for (const el of mailRows) {
       const aria = el.getAttribute("aria-label") || "";
-      if (aria && !aria.toLowerCase().includes("unread")) continue;
+      const hasUnreadChild = !!el.querySelector("[aria-label*='Unread' i], [title*='Unread' i], [data-testid*='unread' i], [data-is-unread='true']");
+      if (!aria.toLowerCase().includes("unread") && !hasUnreadChild) continue;
       const txt = (el.innerText || aria).replace(/\s+/g, " ").trim();
       if (!txt) continue;
-      idx += 1;
       const fullMailTxt = (aria && aria.length > txt.length ? aria : txt).replace(/\s+/g, " ").trim();
-      const tMatch = fullMailTxt.match(/(?:\b(?:INC|SR|REQ|TCK)[-\s]?(\d{3,8})\b|\bticket\s*#?\s*(\d{3,8})\b|#(\d{4,8})\b)/i);
+      const mailKey = fullMailTxt.slice(0, 90).toLowerCase();
+      if (seenMail.has(mailKey)) continue;
+      seenMail.add(mailKey);
+      const tMatch = fullMailTxt.match(/(?:\b(?:INC|SR|REQ|TCK|CHG|PRB)[-\s]?(\d{3,8})\b|\bticket\s*#?\s*(\d{3,8})\b|#(\d{4,8})\b)/i);
       const ticketRef = tMatch ? (tMatch[1] || tMatch[2] || tMatch[3] || "") : "";
       comms_tasks.push({
-        id: `mail-${idx}-${txt.slice(0, 24).replace(/[^a-z0-9]/gi, "")}`,
+        id: `mail-${shortHash(fullMailTxt.slice(0, 90))}`,
         source: "outlook",
         title: fullMailTxt.slice(0, 120),
         snippet: fullMailTxt.slice(0, 260),

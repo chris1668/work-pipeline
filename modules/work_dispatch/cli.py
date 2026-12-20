@@ -786,7 +786,19 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                     assert "Pin Current View" in rendered_html and "Why This Start:" in rendered_html and "pd-move-vs-stay-vehicle" in rendered_html, "Mobility auto-follow / provenance UI missing!"
                     assert "pd-pin-view-btn" in rendered_html and "pd-start-conflict-banner" in rendered_html and "EventSource" in rendered_html, "Mobility SSE auto-follow UI missing!"
                     assert "Field Copilot" in rendered_html and "wp-theme-toggle" in rendered_html and "pd-moment-ctas" in rendered_html and "pdApplyShorthandChip" in rendered_html, "HOT-20261215-011 Dispatch branding / moment-actionable UI missing!"
-                    assert "/manifest.webmanifest" in rendered_html and 'onclick="' in rendered_html, "PWA manifest missing!"
+                    assert 'href="/pwa/manifest.json" crossorigin="use-credentials"' in rendered_html and 'onclick="' in rendered_html, "PWA manifest missing!"
+                    assert 'content="#0f172a"' in rendered_html and "serviceWorker.register('/sw.js', {scope: '/'})" in rendered_html, "PWA theme-color / SW registration missing!"
+                    for _pp, _ct in (("/pwa/manifest.json", "application/manifest+json"), ("/manifest.json", "application/manifest+json"),
+                                     ("/pwa/icon-192.png", "image/png"), ("/pwa/icon-512.png", "image/png"),
+                                     ("/pwa/apple-touch-icon.png", "image/png"), ("/sw.js", "application/javascript")):
+                        with _ureq.urlopen(f"http://127.0.0.1:{tport}{_pp}", timeout=5) as _rp:
+                            assert _rp.headers.get("Content-Type", "").startswith(_ct), f"{_pp} content-type {_rp.headers.get('Content-Type')}"
+                            _body = _rp.read()
+                            assert _body, f"{_pp} empty"
+                            if _ct == "image/png":
+                                assert _body[:8] == b"\x89PNG\r\n\x1a\n", f"{_pp} not a PNG"
+                            if _pp == "/sw.js":
+                                assert _rp.headers.get("Service-Worker-Allowed") == "/" and b"addEventListener('fetch'" in _body, "sw.js header/fetch listener missing"
                     outage_js_slice = rendered_html.split("const ob = document.getElementById('outage-banner')", 1)[1].split("document.getElementById('meetings-list')", 1)[0]
                     assert "JSON.stringify" not in outage_js_slice, "HTML attribute double-quote JSON.stringify regression in outage-banner!"
                     with _ureq.urlopen(f"http://127.0.0.1:{tport}/api/health", timeout=5) as resp_hlth:
@@ -967,6 +979,119 @@ def _run_selftest_body(profile_dir: pathlib.Path) -> None:
                 finally:
                     tsrv.shutdown()
                     tsrv.server_close()
+
+                # (h) IDEA-030: Morning Start-Site Teams Classifier Edge Cases & Privacy-Walled Coordinator Task Deduplication
+                prof_30 = pathlib.Path(td) / "idea030_test"
+                (prof_30 / "work_dispatch").mkdir(parents=True, exist_ok=True)
+                (prof_30 / "org_context.json").write_text(json.dumps({"org_name": "Example District"}), encoding="utf-8")
+                (prof_30 / "privacy_policy.json").write_text(json.dumps({"custom_redact_terms": []}), encoding="utf-8")
+                (prof_30 / "work_dispatch" / "zone_config.json").write_text(json.dumps(z_09, indent=2), encoding="utf-8")
+
+                # 1. Start-site classifier edge cases
+                assert pd.classify_teams_location_intent("Coordinator", "Are you starting at Central Tech Hub?", z_09) == "general_mention"
+                assert pd.classify_teams_location_intent("Coordinator", "Anyone starting at Gateway One School?", z_09) == "general_mention"
+                assert pd.classify_teams_location_intent("Coordinator", "Can you start at Feeder Middle School?", z_09) == "direct_assignment"
+                assert pd.classify_teams_location_intent("Coordinator", "Jordan Field, can you start at Feeder Middle School?", z_09) == "solo_teammate_status"
+                assert pd.classify_teams_location_intent("Coordinator", "Start at Extension School today", z_09, is_dm=True) == "direct_assignment"
+                assert pd.is_self_author("Alex Tech (IT)", z_09) is True
+                assert pd.is_self_author("Participant", z_09) is False
+                assert pd.extract_start_site_from_text("Was planning to start at Central Tech Hub, actually starting at Gateway One School instead", z_09) == "Gateway One School"
+                assert pd.extract_start_site_from_text("No longer starting at Central Tech Hub; cancelled start at Feeder Middle School", z_09) == ""
+
+                # Same-sentence comma-split today + tomorrow + newer direct_assignment overriding older self_authored
+                pd.manage_tomorrow_plan(prof_30, {"action": "clear"})
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Zone A Field Chat",
+                        "messages": [
+                            {"author": "Participant", "time": "6:20 AM", "text": "Are you starting at Central Tech Hub?"},
+                            {"author": "Alex Tech (IT)", "time": "6:30 AM", "text": "Starting at Extension High School tomorrow, and Gateway One School today"},
+                        ],
+                    },
+                })
+                plan_30a = eng.build_daily_plan(prof_30, safe_screen=False)
+                assert plan_30a["phase_d"]["start_anchor"]["site"] == "Gateway One School", plan_30a["phase_d"]["start_anchor"]
+                assert pd.load_next_day_plan(prof_30)["start_site"] == "Extension High School", pd.load_next_day_plan(prof_30)
+                assert all(tc["teammate"] != "Participant" for tc in plan_30a["phase_d"]["teammate_site_coverage"]), "Placeholder 'Participant' leaked into teammate coverage!"
+
+                # Newer 7:10 AM direct assignment supersedes older 6:30 AM self start; live_teams_location updates morning_brief
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Zone A Field Chat",
+                        "messages": [
+                            {"author": "Alex Tech", "time": "6:30 AM", "text": "Starting at Gateway One School today"},
+                            {"author": "Coordinator", "time": "7:10 AM", "text": "Can you start at Feeder Middle School instead?"},
+                        ],
+                    },
+                })
+                plan_30b = eng.build_daily_plan(prof_30, safe_screen=False)
+                assert plan_30b["phase_d"]["start_anchor"]["site"] == "Feeder Middle School", plan_30b["phase_d"]["start_anchor"]
+                assert plan_30b["phase_d"]["start_anchor"]["intent"] == "direct_assignment"
+
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "teams_web",
+                    "teams_thread": {
+                        "chat_title": "Coordinator DM",
+                        "is_dm": True,
+                        "messages": [
+                            {"author": "Alex Tech", "time": "7:20 AM", "text": "Heading over to Extension School now"},
+                        ],
+                    },
+                })
+                plan_30c = eng.build_daily_plan(prof_30, safe_screen=False)
+                assert plan_30c["morning_brief"]["first_stop"] == "Extension School", f"Morning brief must honor live_teams_location: {plan_30c['morning_brief']}"
+
+                # 2. Coordinator & Inbox Ticket Deduplication (SR/INC IDs, fuzzy site+topic, closed tickets, snapshot retirement)
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "freshservice_tickets",
+                    "tickets": [
+                        {"id": "SR-7001", "group": "Zone A", "assignee": "Alex Tech", "site": "Gateway One School", "subject": "Classroom projector down in Room 114", "snippet": "No HDMI signal on wall plate", "status": "Open"},
+                        {"id": "INC-7002", "group": "Zone A", "assignee": "Alex Tech", "site": "Feeder Middle School", "subject": "Front office printer offline", "snippet": "PaperCut queue stalled", "status": "Open"},
+                        {"id": "7099", "group": "Zone A", "assignee": "Alex Tech", "site": "Extension School", "subject": "Old speaker hum", "snippet": "Resolved", "status": "Resolved"},
+                    ],
+                })
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "outlook_web",
+                    "comms_tasks": [
+                        {"id": "mail-old-stale", "source": "outlook", "title": "Old stale email", "snippet": "Should retire on next outlook snapshot"},
+                    ],
+                })
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "outlook_web",
+                    "comms_tasks": [
+                        {"id": "mail-sr7001", "source": "outlook", "title": "Re: [Ticket #7001] Classroom projector down", "snippet": "Requester replied with prep period 3rd hour"},
+                        {"id": "mail-closed-7099", "source": "outlook", "title": "Ticket #7099 Old speaker hum", "snippet": "Follow up check"},
+                    ],
+                })
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "teams_web",
+                    "comms_tasks": [
+                        {"id": "teams-unread-old", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Zone A Field Chat: check SR-7001", "snippet": "projector in Room 114"},
+                    ],
+                })
+                eng.ingest_payload(prof_30, {
+                    "tab_id": "teams_web",
+                    "comms_tasks": [
+                        {"id": "teams-coord-sr7001", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Coordinator: check SR-7001 projector", "snippet": "Room 114 projector"},
+                        {"id": "teams-coord-fuzzy", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Gateway One Rm 114 projector wall plate down", "snippet": "Teacher cannot cast"},
+                        {"id": "teams-coord-closed", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Ticket #7099 closed earlier today", "snippet": ""},
+                        {"id": "teams-coord-distinct-site", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Gateway One gym scoreboard audio check", "snippet": "Prep before Friday game"},
+                        {"id": "teams-coord-kb", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Review 3 KB articles due Friday", "snippet": "2 remaining to check"},
+                        {"id": "teams-dup-kb", "source": "teams", "channel_name": "Zone A Field Chat", "title": "Review 3 KB articles due Friday", "snippet": "Duplicate ask"},
+                    ],
+                })
+                plan_30d = eng.build_daily_plan(prof_30, safe_screen=True)
+                cids_30 = {c["id"] for c in plan_30d["comms_tasks"]}
+                assert "mail-old-stale" not in cids_30 and "teams-unread-old" not in cids_30, f"Stale snapshot items did not retire: {cids_30}"
+                assert "mail-sr7001" not in cids_30 and "mail-closed-7099" not in cids_30, f"SR/closed Outlook mail leaked: {cids_30}"
+                assert "teams-coord-sr7001" not in cids_30 and "teams-coord-fuzzy" not in cids_30 and "teams-coord-closed" not in cids_30, f"Duplicate coordinator/closed ticket tasks leaked: {cids_30}"
+                assert {"teams-coord-distinct-site", "teams-coord-kb"}.issubset(cids_30), f"Distinct non-ticket coordinator tasks were wrongly dropped: {cids_30}"
+                assert "teams-dup-kb" not in cids_30, f"Duplicate KB ask was not collapsed: {cids_30}"
+                assert plan_30d["phase_a_stats"]["coordinator_deduped"] >= 5, plan_30d["phase_a_stats"]
+                sr7001 = next(t for c in plan_30d["site_cards"] for t in c["tickets"] if t["id"] == "SR-7001")
+                assert sr7001["outlook_reply_ping"] is True, "SR-7001 reply ping failed to attach after prefix normalization!"
             finally:
                 pd._SELFTEST_NOW_DT = prev_clock
 

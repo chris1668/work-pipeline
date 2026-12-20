@@ -17,8 +17,8 @@ INSIGHTS_HTML = """<!DOCTYPE html>
 <style>
 :root{--bg:#0a1224;--panel:#121e36;--card:#182746;--border:#243554;--text:#f8fafc;--muted:#94a3b8;--accent:#38bdf8;--ok:#3fb950;--warn:#f59e0b;--bad:#f85149;--purple:#a371f7}
 *{box-sizing:border-box}
-html,body{max-width:100%;overflow-x:clip}
-body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+html{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{max-width:100%;overflow-x:clip;margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
 header.subhdr{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 h1{margin:0;font-size:1.15rem}
 h3{margin:0 0 8px 0;font-size:0.98rem}
@@ -63,6 +63,12 @@ textarea{width:100%;font-family:Consolas,monospace}
 .goal-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px}
 pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:0.82rem;overflow:auto}
 .toast{position:fixed;bottom:18px;right:18px;background:#1f6feb;color:#fff;padding:10px 14px;border-radius:8px;font-weight:600;display:none;z-index:99999}
+@media(max-width:680px){
+  header.subhdr{padding:10px 12px}
+  main{padding:10px 10px 40px}
+  .btn,.tab-btn{min-height:36px}
+  input[type=text],input[type=date],select,textarea{font-size:16px!important;max-width:100%}
+}
 </style>
 </head>
 <body>
@@ -115,25 +121,25 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
         <span><span class="dot" style="background:#d29922"></span>Chromebook Batch Repair</span>
         <span id="weights-note" class="muted"></span>
       </div>
-      <div id="lb-table" class="muted" style="overflow-x:auto">Loading...</div>
+      <div id="lb-table" class="muted table-wrap">Loading...</div>
     </div>
 
     <div class="split">
       <div class="card">
         <h3>Ticket Type Mix (Chromebooks vs. Field Fires)</h3>
-        <div id="cat-table" class="muted">Loading...</div>
+        <div id="cat-table" class="muted table-wrap">Loading...</div>
       </div>
 
       <div class="card">
         <h3>Feeder Zone / Team Breakdown</h3>
-        <div id="zone-table" class="muted">Loading...</div>
+        <div id="zone-table" class="muted table-wrap">Loading...</div>
       </div>
     </div>
 
     <div class="split">
       <div class="card">
         <h3>Weekly Trends Over Time</h3>
-        <div id="week-table" class="muted" style="overflow-x:auto">Loading...</div>
+        <div id="week-table" class="muted table-wrap">Loading...</div>
       </div>
 
       <div class="card">
@@ -144,7 +150,7 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
             <button class="btn" id="site-filter-all" onclick="setSiteFilter(false)">All District</button>
           </div>
         </div>
-        <div id="site-table" class="muted" style="max-height:360px;overflow-y:auto">Loading...</div>
+        <div id="site-table" class="muted table-wrap" style="max-height:360px;overflow-y:auto">Loading...</div>
       </div>
     </div>
 
@@ -244,7 +250,7 @@ pre.box{background:#0b0f16;border:1px solid var(--border);border-radius:8px;padd
 
       <div class="card">
         <h3>Today's Site Arrivals &amp; Departures</h3>
-        <div id="geo-events" class="muted">No geofence events received today.</div>
+        <div id="geo-events" class="muted table-wrap">No geofence events received today.</div>
       </div>
     </div>
   </section>

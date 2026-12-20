@@ -136,8 +136,10 @@ INTERNAL_FIREWALL_RE = re.compile(
 
 GROUP_DIRECTIVE_RE = re.compile(
     r"\b(all\s+hands|summer\s+(?:crew|move|team|project)|"
-    r"let'?s\s+(?:meet|start|begin|kick\s+off)|we(?:'re|\s+are|\s+will|'ll)\s+(?:start(?:ing)?|meet(?:ing)?|head(?:ing)?)|"
+    r"let'?s\s+(?:meet|start|begin|kick\s+off)|let\s+us\s+(?:meet|start|begin)|"
+    r"we(?:'re|\s+are|\s+will|'ll)\s+(?:start(?:ing)?|meet(?:ing)?|head(?:ing)?)|"
     r"both\s+of\s+(?:us|you)|coordinator|field\s+lead|group\s+start|meet\s+up\s+at|"
+    r"start\s+together|everyone\s+start|(?:team|crew)\s+is\s+starting|"
     r"(?:team|crew),?\s+(?:let'?s|please|everyone|start\s+at|meet\s+at))\b",
     re.I,
 )
@@ -147,10 +149,21 @@ FIRST_PERSON_SINGULAR_RE = re.compile(
     re.I,
 )
 DIRECT_SECOND_PERSON_RE = re.compile(
-    r"\b(can\s+you\s+(?:start|head|go|cover|take)|could\s+you\s+(?:start|head|go|cover)|"
-    r"please\s+(?:start|head|go)\s+(?:at|to)|need\s+you\s+(?:at|to\s+start)|you(?:'re|\s+are)\s+starting\s+at)\b",
+    r"\b(can\s+you\s+(?:start|head|go|cover|take)|could\s+you\s+(?:start|head|go|cover|take)|"
+    r"would\s+you\s+(?:start|head|go|cover|take)|"
+    r"please\s+(?:start|head|go)\s+(?:at|to)|need\s+you\s+(?:at|to\s+start|to\s+head)|you(?:'re|\s+are)\s+starting\s+at)\b",
     re.I,
 )
+IMPERATIVE_START_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:start|head|go|report|begin|kick\s+off)\s+(?:at|to)\b",
+    re.I,
+)
+START_PIVOT_RE = re.compile(
+    r"\b(?:actually|instead|never\s*mind|scratch\s+that|changed\s+my\s+mind|"
+    r"new\s+plan|pivoting\s+to|now\s+(?:starting|heading)|update\s*:)\b",
+    re.I,
+)
+GENERIC_AUTHOR_PLACEHOLDERS = {"participant", "unknown", "teams user", "guest", "user"}
 SOLO_SELF_STATUS_RE = re.compile(
     r"(?:^\s*(?:starting|heading|going|at)\b|\b(?:i'?m|i\s+am|i'?ll\s+be|i\s+will\s+be)\s+(?:start(?:ing)?|head(?:ing)?|at|over\s+at)\b)",
     re.I,
@@ -176,7 +189,9 @@ SOFT_START_INTENT_RE = re.compile(
 )
 
 NEGATED_START_PREFIX_RE = re.compile(
-    r"(?:\b(?:not|never|no|won'?t|aren'?t|isn'?t|don'?t|didn'?t|can'?t|skip(?:ping)?)|instead\s+of)\s+(?:be\s+|going\s+to\s+|planning\s+to\s+)?$",
+    r"(?:\b(?:not|never|no|won'?t|wasn'?t|weren'?t|aren'?t|isn'?t|don'?t|didn'?t|can'?t|couldn'?t|wouldn'?t|shouldn'?t|"
+    r"skip(?:ping)?|cancel(?:ed|led)?|unable\s+to|not\s+able\s+to|unlikely\s+to|no\s+longer|doubt\s+i'?ll|"
+    r"moved\s+from|switching\s+from|rather\s+than|instead\s+of))\s+(?:be\s+|going\s+to\s+|planning\s+(?:to|on)\s+)?$",
     re.I,
 )
 
@@ -291,6 +306,8 @@ def _teammate_identity_tokens(zone_cfg: dict[str, Any]) -> tuple[set[str], set[s
 def _split_inline_speaker_prefix(author: str, text: str) -> tuple[str, str]:
     """Recover speaker name when unattributed transcript lines carry `[time] Name: ...` or `Name: ...`."""
     cur_author = str(author or "").strip()
+    if cur_author.lower() in GENERIC_AUTHOR_PLACEHOLDERS:
+        cur_author = ""
     cur_txt = str(text or "").strip()
     if cur_author:
         return cur_author, cur_txt
@@ -298,14 +315,22 @@ def _split_inline_speaker_prefix(author: str, text: str) -> tuple[str, str]:
         r"^(?:\[\d{1,2}:\d{2}(?:\s*[AP]M)?\]\s*)?([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){0,2})\s*:\s+(.+)$",
         cur_txt,
     )
-    if m and not re.match(r"^(?:Teams|Outlook|Start|First|Alert|Update|Reminder)\b", m.group(1), re.I):
-        return m.group(1).strip(), m.group(2).strip()
+    if m and not re.match(r"^(?:Teams|Outlook|Start|First|Alert|Update|Reminder|Support)\b", m.group(1), re.I):
+        cand = m.group(1).strip()
+        if cand.lower() not in GENERIC_AUTHOR_PLACEHOLDERS:
+            return cand, m.group(2).strip()
     return "", cur_txt
 
 
+def _strip_author_tags(author: str) -> str:
+    """Strip display-name role tags such as '(IT)' or '[Zone A]' for identity matching."""
+    a = re.sub(r"\s*[\(\[][^)\]]*[\)\]]", " ", str(author or ""))
+    return re.sub(r"\s+", " ", a).strip().lower()
+
+
 def is_self_author(author: str, zone_cfg: dict[str, Any]) -> bool:
-    a = str(author or "").strip().lower()
-    if not a:
+    a = _strip_author_tags(author)
+    if not a or a in GENERIC_AUTHOR_PLACEHOLDERS:
         return False
     if a in {"me", "you", "self"}:
         return True
@@ -320,9 +345,29 @@ def is_self_author(author: str, zone_cfg: dict[str, Any]) -> bool:
         return False
     if len(a_parts) >= 2 and all(p in tokens for p in a_parts[:2]):
         return True
-    if len(a_parts) == 1 and a_parts[0] in tokens:
+    if len(a_parts) == 1 and a_parts[0] in tokens and a_parts[0] not in tm_tokens:
         return True
     return False
+
+
+def _is_non_directive_question(text: str) -> bool:
+    """Return True for pure inquiry questions ('Are you starting at X?', 'Anyone starting at X?')
+    while allowing polite requests ('Can you start at X?') and group suggestions ('Should we meet at X?').
+    """
+    t = str(text or "").strip()
+    if "?" not in t:
+        return False
+    q_parts = [p.strip() for p in t.split("?")[:-1] if p.strip()]
+    if not q_parts:
+        return False
+    last_q = q_parts[-1]
+    if DIRECT_SECOND_PERSON_RE.search(last_q) or GROUP_DIRECTIVE_RE.search(last_q):
+        return False
+    # If there's an explicit non-question declaration after the question mark, don't suppress the whole message
+    tail = t.split("?")[-1].strip()
+    if len(tail) >= 6:
+        return False
+    return True
 
 
 def classify_teams_location_intent(
@@ -339,13 +384,19 @@ def classify_teams_location_intent(
     - general_mention
     """
     eff_author, eff_txt = _split_inline_speaker_prefix(author, text)
-    if not eff_txt:
+    if not eff_txt or _is_non_directive_question(eff_txt):
         return "general_mention"
     has_start_phrase = bool(extract_start_site_from_text(eff_txt, zone_cfg)) or bool(extract_live_mobility_from_text(eff_txt, zone_cfg)[1])
     full_names, tokens = _tech_identity_tokens(zone_cfg)
+    tm_full, tm_tokens = _teammate_identity_tokens(zone_cfg)
     low = eff_txt.lower()
 
     mentions_me = any(re.search(rf"(?:@|\b){re.escape(tok)}\b", low) for tok in (full_names | tokens) if len(tok) >= 3)
+    mentions_teammate = any(
+        re.search(rf"(?:@|\b){re.escape(tok)}\b", low)
+        for tok in (tm_full | tm_tokens)
+        if len(tok) >= 3 and tok not in (full_names | tokens)
+    )
     self_post = is_self_author(eff_author, zone_cfg)
 
     if self_post and has_start_phrase:
@@ -356,7 +407,9 @@ def classify_teams_location_intent(
         is_explicit_second_person = bool(DIRECT_SECOND_PERSON_RE.search(eff_txt))
         if is_singular_self_statement and not self_post and not is_explicit_second_person:
             return "solo_teammate_status"
-        if mentions_me or (is_dm and is_explicit_second_person):
+        if mentions_teammate and not mentions_me:
+            return "solo_teammate_status"
+        if mentions_me or (is_explicit_second_person and not mentions_teammate) or (is_dm and IMPERATIVE_START_RE.search(eff_txt) and not SOLO_SELF_STATUS_RE.search(eff_txt)):
             return "direct_assignment"
         # First-person singular phrasing ("Morning team, I'm starting at ...") from non-self or unknown author -> teammate status!
         is_explicit_group = bool(GROUP_DIRECTIVE_RE.search(eff_txt)) and not is_singular_self_statement
@@ -760,19 +813,36 @@ def extract_live_mobility_from_text(text: str, zone_cfg: dict[str, Any]) -> tupl
 def extract_start_site_from_text(text: str, zone_cfg: dict[str, Any], now_dt: datetime.datetime | None = None) -> str:
     if not text:
         return ""
+    if _is_non_directive_question(text):
+        return ""
     focused = _segment_for_today_weekday(text, now_dt=now_dt)
-    for pat in (START_ANCHOR_RE, SOFT_START_INTENT_RE):
-        for m in pat.finditer(focused):
-            prefix = focused[max(0, m.start() - 24) : m.start()]
-            if NEGATED_START_PREFIX_RE.search(prefix):
-                continue
-            gd = m.groupdict()
-            window = gd.get("head_clause") or gd.get("meet_clause") or gd.get("soft_clause") or focused[m.end() : m.end() + 65]
-            clause = re.split(r"\b(?:then|after|before|and\s+then|followed\s+by)\b|[.;\n]", window, maxsplit=1, flags=re.I)[0]
-            site = find_site_in_text_ordered(clause, zone_cfg)
-            if site:
-                return site
-    return ""
+    if not focused.strip():
+        return ""
+
+    def _scan_chunk(chunk: str) -> str:
+        for pat in (START_ANCHOR_RE, SOFT_START_INTENT_RE):
+            for m in pat.finditer(chunk):
+                prefix = chunk[max(0, m.start() - 28) : m.start()]
+                if NEGATED_START_PREFIX_RE.search(prefix):
+                    continue
+                gd = m.groupdict()
+                window = gd.get("head_clause") or gd.get("meet_clause") or gd.get("soft_clause") or chunk[m.end() : m.end() + 65]
+                clause = re.split(r"\b(?:then|after|before|and\s+then|followed\s+by|instead\s+of|rather\s+than)\b|[.;\n]", window, maxsplit=1, flags=re.I)[0]
+                if "?" in clause and not (DIRECT_SECOND_PERSON_RE.search(chunk[: m.end() + len(clause)]) or GROUP_DIRECTIVE_RE.search(chunk[: m.end() + len(clause)])):
+                    continue
+                site = find_site_in_text_ordered(clause, zone_cfg)
+                if site:
+                    return site
+        return ""
+
+    # If the message contains an explicit pivot ("actually", "instead", "changed my mind"), prefer the updated post-pivot site!
+    pivots = list(START_PIVOT_RE.finditer(focused))
+    for piv in reversed(pivots):
+        post_pivot = focused[piv.start() :]
+        piv_site = _scan_chunk(post_pivot)
+        if piv_site:
+            return piv_site
+    return _scan_chunk(focused)
 
 
 def is_outlook_noise(title: str, snippet: str, site: str, is_ticket_email: bool, ticket_ref: str) -> tuple[bool, str]:
@@ -975,6 +1045,8 @@ def capture_teams_thread_signals(
 
     for idx, entry in enumerate(msg_entries):
         author, txt = _split_inline_speaker_prefix(entry["author"], entry["text"])
+        if author.lower() in GENERIC_AUTHOR_PLACEHOLDERS:
+            author = ""
         self_post = is_self_author(author, zone_cfg)
         is_other_day = _message_targets_other_day(txt, entry["time"], now_dt=now_dt, freshness_hours=freshness_hours)
         is_tomorrow_msg = _message_targets_tomorrow(txt, entry["time"], now_dt=now_dt)
@@ -1001,9 +1073,20 @@ def capture_teams_thread_signals(
             })
 
         # 1. Start-anchor extraction (explicit + soft-intent + ticket-ref + short-reply thread context)
-        # First check tomorrow start intent per-sentence so "start at X tomorrow" saves to next_day_plan instead of hijacking today
+        # First check tomorrow start intent per-sentence/clause so "start at X tomorrow" saves to next_day_plan instead of hijacking today
+        raw_sents = [s.strip() for s in re.split(r"[.;\n]+", txt) if s.strip()] or [txt]
+        split_sents: list[tuple[str, bool]] = []
+        for rs in raw_sents:
+            if re.search(r"\btoday\b", rs, re.I) and re.search(r"\btomorrow\b", rs, re.I):
+                lead_start = bool(START_ANCHOR_RE.match(rs) or SOFT_START_INTENT_RE.match(rs))
+                sub_parts = [p.strip() for p in re.split(r",|\b(?:and|but|then|while)\b", rs, flags=re.I) if p.strip()]
+                for sp_idx, sp in enumerate(sub_parts or [rs]):
+                    split_sents.append((sp, lead_start and sp_idx > 0))
+            else:
+                split_sents.append((rs, False))
+
         today_txt_parts: list[str] = []
-        for sent in [s.strip() for s in re.split(r"[.;\n]+", txt) if s.strip()] or [txt]:
+        for sent, inherited_start_verb in split_sents:
             if _message_targets_tomorrow(sent, entry["time"], now_dt=now_dt):
                 t_site = extract_start_site_from_text(sent, zone_cfg, now_dt=now_dt)
                 if t_site:
@@ -1038,6 +1121,9 @@ def capture_teams_thread_signals(
                             except Exception:
                                 pass
                     continue
+            if inherited_start_verb and not (START_ANCHOR_RE.search(sent) or SOFT_START_INTENT_RE.search(sent)):
+                if find_site_in_text_ordered(sent, zone_cfg):
+                    sent = f"starting at {sent}"
             today_txt_parts.append(sent)
         today_txt = ". ".join(today_txt_parts).strip()
         if not today_txt:
@@ -1045,14 +1131,14 @@ def capture_teams_thread_signals(
 
         s_site = "" if is_other_day else extract_start_site_from_text(today_txt, zone_cfg, now_dt=now_dt)
         resolved_via = "explicit"
-        has_soft_or_start_verb = bool(START_ANCHOR_RE.search(txt) or SOFT_START_INTENT_RE.search(txt))
+        has_soft_or_start_verb = bool(START_ANCHOR_RE.search(today_txt) or SOFT_START_INTENT_RE.search(today_txt))
         if not s_site and not is_other_day and self_post and has_soft_or_start_verb and mentioned_ticket in ticket_site_by_id:
-            if not NEGATED_START_PREFIX_RE.search(txt[:28]):
+            if not NEGATED_START_PREFIX_RE.search(today_txt[:28]):
                 s_site = ticket_site_by_id[mentioned_ticket]
                 resolved_via = "ticket_ref"
-        if not s_site and not is_other_day and SHORT_THREAD_REPLY_START_RE.search(txt) and (idx - ctx_idx) <= 4 and ctx_site:
+        if not s_site and not is_other_day and SHORT_THREAD_REPLY_START_RE.search(today_txt) and (idx - ctx_idx) <= 4 and ctx_site:
             if self_post:
-                if not is_midday_msg or re.search(r"\b(?:start(?:ing)?|first)\b", txt, re.I):
+                if not is_midday_msg or re.search(r"\b(?:start(?:ing)?|first)\b", today_txt, re.I):
                     s_site = ctx_site
                     resolved_via = "thread_context"
             elif author:
@@ -1066,7 +1152,7 @@ def capture_teams_thread_signals(
                     "time_label": fmt_minutes_12h(tm) if tm is not None else "",
                     "source": "teams",
                     "channel": chat_title[:40],
-                    "title": txt[:140],
+                    "title": today_txt[:140],
                     "captured_at": now_iso,
                 })
 
@@ -1074,7 +1160,7 @@ def capture_teams_thread_signals(
             intent = (
                 "self_authored"
                 if resolved_via in ("thread_context", "ticket_ref")
-                else classify_teams_location_intent(author, txt, zone_cfg, is_dm=is_dm)
+                else classify_teams_location_intent(author, today_txt, zone_cfg, is_dm=is_dm)
             )
             if intent == "solo_teammate_status":
                 found.append({
@@ -1086,10 +1172,10 @@ def capture_teams_thread_signals(
                     "time_label": fmt_minutes_12h(tm) if tm is not None else "",
                     "source": "teams",
                     "channel": chat_title[:40],
-                    "title": txt[:140],
+                    "title": today_txt[:140],
                     "captured_at": now_iso,
                 })
-            elif intent == "self_authored" and is_midday_msg and not re.search(r"\b(?:start(?:ing)?|first\s+stop)\b", txt, re.I):
+            elif intent == "self_authored" and is_midday_msg and not re.search(r"\b(?:start(?:ing)?|first\s+stop)\b", today_txt, re.I):
                 # Mid-day soft-intent site pivot ("thinking I'll swing by Feeder Middle" at 11:15 AM) -> live mobility!
                 latest_live_mob = {
                     "kind": "live_teams_location",
@@ -1100,7 +1186,7 @@ def capture_teams_thread_signals(
                     "time_label": fmt_minutes_12h(tm) if tm is not None else "",
                     "source": "teams",
                     "channel": chat_title[:40],
-                    "title": txt[:140],
+                    "title": today_txt[:140],
                     "msg_order": idx,
                     "captured_at": now_iso,
                 }
@@ -1113,7 +1199,15 @@ def capture_teams_thread_signals(
                     int(latest_start.get("time_mins") if latest_start.get("time_mins") is not None else -1),
                     int(latest_start.get("msg_order") or -1),
                 ) if latest_start else (-1, -1, -1)
-                if latest_start is None or cand_rank >= prev_rank:
+                newer_direct_override = bool(
+                    latest_start
+                    and intent == "direct_assignment"
+                    and latest_start.get("intent") == "self_authored"
+                    and tm is not None
+                    and latest_start.get("time_mins") is not None
+                    and int(tm) > int(latest_start["time_mins"])
+                )
+                if latest_start is None or cand_rank >= prev_rank or newer_direct_override:
                     latest_start = {
                         "kind": "start_site",
                         "intent": intent,
@@ -1123,7 +1217,7 @@ def capture_teams_thread_signals(
                         "time_label": fmt_minutes_12h(tm) if tm is not None else "",
                         "source": "teams",
                         "channel": chat_title[:40],
-                        "title": txt[:140],
+                        "title": today_txt[:140],
                         "priority": cand_prio,
                         "resolved_via": resolved_via,
                         "msg_order": idx,
@@ -1298,12 +1392,25 @@ def extract_route_anchors(
             dur = int(mtg.get("duration_mins") or 30)
             _add_meetup(msite, tm, title_raw, "calendar", dur)
 
+    state_date = str(state.get("date") or "")
     for sig in state.get("route_signals") or []:
         if not isinstance(sig, dict):
             continue
+        cap_raw = str(sig.get("captured_at") or "").strip()
+        if cap_raw and state_date:
+            try:
+                cap_dt = datetime.datetime.fromisoformat(cap_raw)
+                if cap_dt <= now_dt and cap_dt.date().isoformat() < state_date:
+                    if (now_dt - cap_dt).total_seconds() > max(4, freshness_hours) * 3600:
+                        continue
+            except Exception:
+                pass
         site = str(sig.get("site") or "")
         if sig.get("kind") == "teammate_coverage" and site:
-            who = clean_fn(str(sig.get("author") or "Teammate"))[:40]
+            raw_who = str(sig.get("author") or "").strip()
+            if raw_who.lower() in GENERIC_AUTHOR_PLACEHOLDERS:
+                raw_who = ""
+            who = clean_fn(raw_who or "Teammate")[:40]
             ck = (who.lower(), site.lower())
             if ck not in seen_cov:
                 seen_cov.add(ck)
@@ -1380,10 +1487,17 @@ def extract_route_anchors(
         src_raw = str(c.get("source") or "teams").lower()
         src_tag = "teams" if src_raw.startswith("teams") else "outlook"
         c_author = str(c.get("author") or "").strip()
+        if c_author.lower() in GENERIC_AUTHOR_PLACEHOLDERS:
+            c_author = ""
         chan_low = str(c.get("channel_name") or "").lower()
-        s_site = extract_start_site_from_text(blob, zone_cfg, now_dt=now_dt)
+        today_only_sents = [
+            s.strip() for s in re.split(r"[.;\n]+", blob)
+            if s.strip() and not _message_targets_tomorrow(s, str(c.get("seen_at") or ""), now_dt=now_dt)
+        ]
+        today_blob = ". ".join(today_only_sents).strip()
+        s_site = extract_start_site_from_text(today_blob, zone_cfg, now_dt=now_dt) if today_blob else ""
         if s_site:
-            intent = classify_teams_location_intent(c_author, blob, zone_cfg, is_dm=bool(c.get("is_dm", False)))
+            intent = classify_teams_location_intent(c_author, today_blob, zone_cfg, is_dm=bool(c.get("is_dm", False)))
             if intent == "solo_teammate_status":
                 who = clean_fn(c_author or "Teammate")[:40]
                 ck = (who.lower(), s_site.lower())
@@ -1396,8 +1510,8 @@ def extract_route_anchors(
                         "channel": str(c.get("channel_name") or src_tag.title()),
                         "note": clean_fn(blob)[:110],
                     })
-            elif cid_str.startswith("teams-adhoc-") and (chan_low in channels_with_signals or not c_author):
-                # Never let an unattributed LLM task summary recreate a start candidate over structured thread signals
+            elif cid_str.startswith(("teams-adhoc-", "teams-unread-")) and (chan_low in channels_with_signals or not c_author):
+                # Never let an unattributed LLM/unread task summary recreate a start candidate over structured thread signals
                 pass
             elif not (intent == "group_or_relayed_directive" and s_site.lower() in dismissed_dir_sites):
                 is_confirmed = (intent == "group_or_relayed_directive" and s_site.lower() == confirmed_dir_site)

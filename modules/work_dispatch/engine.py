@@ -62,7 +62,7 @@ P3_RULES = [
 
 # Phase A patterns (generic, zero org-specific strings)
 TICKET_ID_RE = re.compile(
-    r"(?:/tickets/(\d{3,8})\b|\b(?:INC|SR|REQ|TCK)[-\s]?(\d{3,8})\b|\bticket\s*#?\s*(\d{3,8})\b|#(\d{4,8})\b)",
+    r"(?:/tickets/(\d{3,8})\b|\b(?:INC|SR|REQ|TCK|CHG|PRB)[-\s]?(\d{3,8})\b|\bticket\s*#?\s*(\d{3,8})\b|#(\d{4,8})\b)",
     re.I,
 )
 FRESHSERVICE_MAIL_RE = re.compile(
@@ -170,6 +170,7 @@ def _default_state() -> dict[str, Any]:
         "safe_screen": True,
         "summer_project_mode": None,
         "tickets": [],
+        "closed_ticket_ids": [],
         "comms_tasks": [],
         "meetings": [],
         "outage_alerts": [],
@@ -254,6 +255,15 @@ def is_assigned_to_me(ticket: dict[str, Any], zone_cfg: dict[str, Any]) -> bool:
     return any(me.lower() in assignee for me in zone_cfg.get("assigned_tech_names", []))
 
 
+def _norm_ticket_id(val: Any) -> str:
+    """Normalize ticket IDs ('#001234', 'INC-1234', 'SR-001234', '1234') to canonical digits."""
+    s = str(val or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"^(?:#|(?:INC|SR|REQ|TCK|CHG|PRB)[-\s]?)+", "", s, flags=re.I).strip()
+    return s.lstrip("0") or s
+
+
 def extract_ticket_ref(text: str) -> str:
     if not text:
         return ""
@@ -271,6 +281,37 @@ def _norm_subject_key(text: str) -> str:
     s = re.sub(r"\[[^\]]*ticket[^\]]*\]", " ", s, flags=re.I)
     s = re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
     return s[:64]
+
+
+_TOPIC_STOPWORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "have", "has", "was", "are", "not",
+    "can", "you", "could", "please", "need", "help", "check", "look", "into", "ticket", "tickets",
+    "issue", "issues", "problem", "follow", "followup", "update", "replied", "reply", "new",
+    "assigned", "open", "pending", "waiting", "user", "staff", "teacher", "school", "elementary",
+    "middle", "high", "campus", "building", "room", "office", "desk", "coordinator", "support",
+    "team", "zone", "morning", "today", "tomorrow", "freshservice", "outlook", "teams", "still",
+    "needs", "remaining", "left", "also", "just", "here", "there", "about", "into", "over",
+}
+
+_DISTINCT_NON_TICKET_COMMS_RE = re.compile(
+    r"\b(kb|knowledge\s+base|solutions?\s+(?:article|review)|review\s+due|"
+    r"ooo|out\s+of\s+office|coverage\s+swap|phone\s+duty|phones?\s+(?:this|next)\s+week|"
+    r"check-?in\s+(?:schedule|meeting)|walkthrough|prep\s+check-?in)\b",
+    re.I,
+)
+
+
+def _topic_tokens(text: str, site_name: str = "") -> set[str]:
+    """Extract normalized meaningful topic tokens (excluding generic stopwords and site-name words)."""
+    site_words = {
+        w for w in re.split(r"[^a-z0-9]+", (site_name or "").lower()) if len(w) >= 2
+    }
+    toks = set()
+    for w in re.split(r"[^a-z0-9]+", (text or "").lower()):
+        if len(w) < 3 or w in _TOPIC_STOPWORDS or w in site_words:
+            continue
+        toks.add(w)
+    return toks
 
 
 def is_teams_item_allowed(
@@ -421,19 +462,37 @@ def _extract_json_array(raw: str) -> list[dict[str, Any]]:
         return []
 
 
-def _fallback_teams_tasks(thread: dict[str, Any], zone_cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def _fallback_teams_tasks(thread: dict[str, Any], zone_cfg: dict[str, Any], existing_ticket_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    from modules.work_dispatch import phase_d as _pd
+
     chat_title = str(thread.get("chat_title") or "Teams Chat")
     msgs = thread.get("messages") or []
+    t_id_set = existing_ticket_ids or set()
     action_re = re.compile(
-        r"\b(review|kb|article|due|renew|ooo|out of office|ticket|inc-\d+|sr-\d+|remaining|still need|left to|can someone|could you|please check|follow up|cover|task|assign)\b",
+        r"\b(review|kb|article|due|renew|ooo|out of office|ticket|inc-\d+|sr-\d+|req-\d+|remaining|still need|left to|can someone|could you|please check|follow up|cover|task|assign)\b",
+        re.I,
+    )
+    closed_chatter_re = re.compile(
+        r"\b(ticket\s*#?\s*\d+.*(?:closed|resolved|completed|done)|(?:closed|resolved)\s+(?:ticket\s*#?\s*)?\d+)\b",
         re.I,
     )
     out: list[dict[str, Any]] = []
-    for idx, m in enumerate(msgs[-15:]):
+    for _idx, m in enumerate(msgs[-15:]):
         txt = str(m.get("text") or "").strip()
         reacts = m.get("reactions") or []
         links = m.get("links") or []
-        if not txt:
+        if not txt or closed_chatter_re.search(txt):
+            continue
+        # Skip pure morning start-site / mobility status chatter when there's no KB/OOO/follow-up ask
+        is_start_or_mob = bool(
+            _pd.extract_start_site_from_text(txt, zone_cfg)
+            or _pd.extract_live_mobility_from_text(txt, zone_cfg)[1]
+            or _pd.SHORT_THREAD_REPLY_START_RE.search(txt)
+        )
+        if is_start_or_mob and not _DISTINCT_NON_TICKET_COMMS_RE.search(txt):
+            continue
+        tref = _norm_ticket_id(extract_ticket_ref(txt))
+        if tref and tref in t_id_set and not _DISTINCT_NON_TICKET_COMMS_RE.search(txt):
             continue
         if action_re.search(txt) or reacts or any("freshservice" in str(l.get("href", "")).lower() for l in links):
             slug = hashlib.sha1(f"{chat_title}|{txt[:80]}".encode("utf-8", "ignore")).hexdigest()[:10]
@@ -447,12 +506,18 @@ def _fallback_teams_tasks(thread: dict[str, Any], zone_cfg: dict[str, Any]) -> l
                 "url": links[0]["href"] if links else str(thread.get("url") or ""),
                 "links": links[:6],
                 "site": match_site(txt, zone_cfg),
+                "ticket_ref": tref,
                 "urgency": "P1",
             })
     return out[-6:]
 
 
-def extract_teams_tasks_local(profile_dir: pathlib.Path, thread: dict[str, Any], zone_cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def extract_teams_tasks_local(
+    profile_dir: pathlib.Path,
+    thread: dict[str, Any],
+    zone_cfg: dict[str, Any],
+    existing_ticket_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
     org_cfg = load_org_config(profile_dir)
     chat_title = str(thread.get("chat_title") or "Teams Chat")
     msgs = thread.get("messages") or []
@@ -474,53 +539,64 @@ def extract_teams_tasks_local(profile_dir: pathlib.Path, thread: dict[str, Any],
         r_str = " | Reactions: " + ", ".join(reacts) if reacts else ""
         lines.append(f"[{tm}] {author}: {txt}{r_str}{l_str}")
 
-    transcript = "\n".join(lines) if lines else fb[:4500]
+    raw_transcript = "\n".join(lines) if lines else fb[:4500]
+    # Strictly privacy-wall local Ollama extraction via reversible PII tokenization
+    scrubbed_transcript, pii_vault = pg.reversible_scrub(raw_transcript, profile_dir)
+    scrubbed_names, names_vault = pg.reversible_scrub(my_names, profile_dir)
+    merged_vault = {**names_vault, **pii_vault}
+
     sys_prompt = (
         "You extract ONLY open, actionable ad-hoc tasks for an IT field technician from a Microsoft Teams chat. "
-        "Track teammate or coordinator requests (KB reviews, OOO handoffs, ticket checks, site stops), "
+        "Track teammate or coordinator requests (KB reviews, OOO handoffs, phone coverage, scheduled meetings), "
         "pay close attention to partial progress (example: 4 KB articles requested, tech did 1 so 3 remain), "
         "and treat the tech's reply or emoji reaction (thumbs up, checkmark, eyes) as an acknowledged task to track. "
-        "Ignore casual chat and fully completed tasks. "
+        "Do NOT create tasks for individual Freshservice tickets already tracked by ticket ID unless there is a separate non-ticket request, "
+        "and do NOT extract morning start-location announcements ('starting at...', 'heading to...', 'on my way'), casual chat, or closed/completed items. "
+        "Preserve any <SITE_GATE_NN>, <PERSON_NN>, or <ROOM_NN> placeholders verbatim. "
         "Return ONLY a valid JSON array (no markdown fences) of objects with keys: "
         "id (short lowercase slug), title (concise actionable task including remaining count if partial), "
-        "snippet (brief context/progress), urgency (P0, P1, or P2), site (school name or empty), "
+        "snippet (brief context/progress), urgency (P0, P1, or P2), site (site placeholder or empty), "
         "urls (array of relevant URLs from the chat)."
     )
-    user_prompt = f"Technician names: {my_names}\nTeams Chat: {chat_title}\n\nMessages:\n{transcript}"
+    user_prompt = f"Technician names: {scrubbed_names}\nTeams Chat: {chat_title}\n\nMessages:\n{scrubbed_transcript}"
 
     extracted: list[dict[str, Any]] = []
     try:
         raw = pr.generate_local_ollama(org_cfg, sys_prompt, user_prompt)
         parsed = _extract_json_array(raw)
         for item in parsed[:8]:
-            title = str(item.get("title") or "").strip()
-            if not title:
+            raw_title = str(item.get("title") or "").strip()
+            if not raw_title:
                 continue
+            title = pg.reversible_rehydrate(raw_title, merged_vault, fail_closed=False)
+            snippet_val = pg.reversible_rehydrate(str(item.get("snippet") or ""), merged_vault, fail_closed=False)
+            site_val = pg.reversible_rehydrate(str(item.get("site") or ""), merged_vault, fail_closed=False)
             slug_base = re.sub(r"[^a-z0-9]+", "-", str(item.get("id") or title).lower()).strip("-")[:32]
             urls = [str(u) for u in (item.get("urls") or []) if isinstance(u, str) and u.startswith("http")]
             link_objs = [{"text": u.split("/")[-1][:40] or "Open link", "href": u} for u in urls[:6]]
             if not link_objs and all_links:
-                # Attach matching Freshservice/KB links if mentioned
                 for l in all_links:
                     if "freshservice" in l.get("href", "").lower() and l not in link_objs:
                         link_objs.append(l)
                         if len(link_objs) >= 6:
                             break
+            tref = _norm_ticket_id(extract_ticket_ref(f"{title} {snippet_val} {' '.join(urls)}"))
             extracted.append({
                 "id": f"teams-adhoc-{slug_base or 'task'}",
                 "source": f"teams:{chat_title[:24]}",
                 "title": title[:130],
-                "snippet": str(item.get("snippet") or "")[:300],
+                "snippet": snippet_val[:300],
                 "url": link_objs[0]["href"] if link_objs else str(thread.get("url") or ""),
                 "links": link_objs,
-                "site": item.get("site") or match_site(f"{title} {item.get('snippet', '')}", zone_cfg),
+                "site": site_val or match_site(f"{title} {snippet_val}", zone_cfg),
+                "ticket_ref": tref,
                 "urgency": str(item.get("urgency") or "P1").upper(),
             })
     except Exception:
         extracted = []
 
     if not extracted:
-        extracted = _fallback_teams_tasks(thread, zone_cfg)
+        extracted = _fallback_teams_tasks(thread, zone_cfg, existing_ticket_ids=existing_ticket_ids)
     return extracted
 
 
@@ -560,18 +636,27 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
         src_view_url = str(payload.get("source_view_url") or "").strip()
         is_full_snap = bool(payload.get("full_list_snapshot", False))
         seen_in_snapshot: set[str] = set()
+        closed_ids = [_norm_ticket_id(x) for x in (st.get("closed_ticket_ids") or []) if _norm_ticket_id(x)]
+        closed_set = set(closed_ids)
         pruned_cnt = 0
 
         for raw in payload["tickets"]:
             tid = str(raw.get("id") or "").strip()
             if not tid:
                 continue
+            tid_norm = _norm_ticket_id(tid)
             raw_status = str(raw.get("status") or "Open")
             if is_terminal_ticket_status(raw_status):
+                if tid_norm and tid_norm not in closed_set:
+                    closed_set.add(tid_norm)
+                    closed_ids.append(tid_norm)
                 if tid in by_id:
                     by_id.pop(tid, None)
                     pruned_cnt += 1
                 continue
+            if tid_norm in closed_set:
+                closed_set.discard(tid_norm)
+                closed_ids = [x for x in closed_ids if x != tid_norm]
             seen_in_snapshot.add(tid)
             if not is_in_zone(raw, zone_cfg) and tid not in by_id:
                 continue
@@ -617,9 +702,23 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
                     pruned_cnt += 1
         counts["tickets_pruned"] = pruned_cnt
         st["tickets"] = list(by_id.values())
+        st["closed_ticket_ids"] = closed_ids[-250:]
 
     if "comms_tasks" in payload and isinstance(payload["comms_tasks"], list):
-        by_id = {str(c.get("id")): c for c in st.get("comms_tasks", []) if c.get("id")}
+        checked_set = set(st.get("checked_ids", []))
+        incoming_ids = {str(raw.get("id") or "").strip() for raw in payload["comms_tasks"] if str(raw.get("id") or "").strip()}
+        by_id = {}
+        for c in st.get("comms_tasks", []):
+            cid = str(c.get("id") or "")
+            if not cid:
+                continue
+            # Retire stale unchecked browser-snapshot rows when a fresh Outlook/Teams snapshot replaces them
+            if f"comms:{cid}" not in checked_set and cid not in incoming_ids and not payload.get("append_comms"):
+                if tab_id == "outlook_web" and cid.startswith("mail-"):
+                    continue
+                if tab_id == "teams_web" and cid.startswith("teams-unread-"):
+                    continue
+            by_id[cid] = c
         for raw in payload["comms_tasks"]:
             cid = str(raw.get("id") or "").strip()
             if not cid:
@@ -628,7 +727,7 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             title_txt = str(raw.get("title") or "Follow-up task")
             snip_txt = str(raw.get("snippet") or "")[:360]
             url_txt = str(raw.get("url") or "")
-            tref = str(raw.get("ticket_ref") or "").strip() or extract_ticket_ref(f"{title_txt} {snip_txt} {url_txt}")
+            tref = _norm_ticket_id(str(raw.get("ticket_ref") or "").strip() or extract_ticket_ref(f"{title_txt} {snip_txt} {url_txt}"))
             by_id[cid] = {
                 "id": cid,
                 "source": src_kind,
@@ -678,16 +777,23 @@ def ingest_payload(profile_dir: pathlib.Path, payload: dict[str, Any]) -> dict[s
             h_now = hashlib.sha256(sig_blob.encode("utf-8", "ignore")).hexdigest()[:16]
             hashes = st.setdefault("teams_thread_hashes", {})
             if hashes.get(chat_key) != h_now:
-                adhoc = extract_teams_tasks_local(profile_dir, th, zone_cfg)
+                existing_tids = {
+                    _norm_ticket_id(t.get("id"))
+                    for t in (st.get("tickets") or [])
+                    if t.get("id") and not is_terminal_ticket_status(t.get("status"))
+                } | {
+                    _norm_ticket_id(x) for x in (st.get("closed_ticket_ids") or []) if _norm_ticket_id(x)
+                }
+                adhoc = extract_teams_tasks_local(profile_dir, th, zone_cfg, existing_ticket_ids=existing_tids)
                 checked_set = set(st.get("checked_ids", []))
-                # Retire stale unchecked ad-hoc items from this same Teams thread so duplicates don't pile up
+                # Retire stale unchecked ad-hoc & unread-snippet items from this same Teams thread so duplicates don't pile up
                 by_id = {}
                 for c in st.get("comms_tasks", []):
                     cid = str(c.get("id") or "")
                     if not cid:
                         continue
                     same_thread = (
-                        cid.startswith("teams-adhoc-")
+                        (cid.startswith("teams-adhoc-") or cid.startswith("teams-unread-"))
                         and str(c.get("channel_name") or "").lower() == th_title.lower()
                         and f"comms:{cid}" not in checked_set
                     )
@@ -846,6 +952,7 @@ def build_morning_brief(
 
     pd_info = plan.get("phase_d") or {}
     start_anchor = pd_info.get("start_anchor")
+    live_mob = pd_info.get("live_teams_location") or {}
     cur_site = str(pd_info.get("current_site") or plan.get("current_site") or "").strip()
     start_conflict = pd_info.get("start_location_conflict") or {}
     likely_fc = pd_info.get("likely_start_forecast") or {}
@@ -863,6 +970,11 @@ def build_morning_brief(
             ).strip()
         else:
             decision_reason = f"Auto-updated from your live arrival @ {cur_site} (no conflicting meetings or directives elsewhere)."
+    elif live_mob and live_mob.get("site"):
+        first_stop = str(live_mob["site"])
+        if live_mob.get("time_mins") is not None and int(live_mob["time_mins"]) <= start_mins + 90:
+            target_mins = max(6 * 60 + 15, int(live_mob["time_mins"]))
+        decision_reason = f"Auto-followed your Teams update: {live_mob.get('title') or first_stop}."
     elif start_anchor and start_anchor.get("site"):
         first_stop = str(start_anchor["site"])
         if start_anchor.get("time_mins") is not None and int(start_anchor["time_mins"]) <= start_mins + 90:
@@ -1239,16 +1351,21 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
 
     tickets = []
     ticket_id_set: set[str] = set()
+    closed_ticket_set: set[str] = {_norm_ticket_id(x) for x in (st.get("closed_ticket_ids") or []) if _norm_ticket_id(x)}
     ticket_subj_map: dict[str, str] = {}
+    ticket_topic_index: list[dict[str, Any]] = []
     cb_deprio_cnt = 0
 
     closed_pruned_live = 0
     for t in st.get("tickets", []):
         if is_terminal_ticket_status(t.get("status")):
             closed_pruned_live += 1
+            ct_norm = _norm_ticket_id(t.get("id"))
+            if ct_norm:
+                closed_ticket_set.add(ct_norm)
             continue
         tid = str(t.get("id"))
-        tid_norm = tid.lstrip("#").lstrip("0") or tid
+        tid_norm = _norm_ticket_id(tid)
         ticket_id_set.add(tid_norm)
         subj_key = _norm_subject_key(t.get("subject", ""))
         if len(subj_key) >= 12:
@@ -1265,48 +1382,107 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
         }
         prime_ctx = _pd.classify_ticket_prime_and_context(merged_t, _clean, safe)
         merged_t.update(prime_ctx)
+        t_site_norm = str(merged_t.get("site") or "").strip().lower()
+        t_room_norm = str(merged_t.get("room_display") or merged_t.get("room") or "").strip().lower()
+        t_toks = _topic_tokens(
+            f"{t.get('subject', '')} {t.get('snippet', '')} {t_room_norm}",
+            site_name=t_site_norm,
+        )
+        if t_toks:
+            ticket_topic_index.append({
+                "tid": tid_norm,
+                "site": t_site_norm,
+                "room": t_room_norm,
+                "tokens": t_toks,
+            })
         if merged_t.get("deprioritized") and f"ticket:{tid}" not in checked:
             cb_deprio_cnt += 1
         tickets.append(merged_t)
 
-    # Phase A1, A3 & D (IDEA-030): Deduplicate Outlook Freshservice/noise emails & collapse duplicate Teams items
+    # Phase A1, A3 & D (IDEA-030): Deduplicate Outlook Freshservice/noise emails & coordinator/Teams tasks against tickets
     dedupe_on = bool(zone_cfg.get("outlook_dedupe_enabled", True))
     outlook_deduped = 0
     outlook_noise_filtered = 0
     teams_filtered = 0
+    coordinator_deduped = 0
     replied_ticket_ids: set[str] = set()
     seen_comms_sig: set[tuple[str, str]] = set()
-    comms = []
+    seen_comms_trefs: set[str] = set()
+    kept_topic_sigs: list[tuple[str, set[str], int]] = []
+    comms: list[dict[str, Any]] = []
 
-    for c in st.get("comms_tasks", []):
+    def _match_existing_ticket(title_txt: str, snip_txt: str, url_txt: str, site_txt: str, tref_norm: str) -> tuple[str, bool]:
+        """Return (matched_tid_norm, is_closed_match)."""
+        if tref_norm:
+            if tref_norm in ticket_id_set:
+                return tref_norm, False
+            if tref_norm in closed_ticket_set:
+                return tref_norm, True
+        blob_txt = f"{title_txt} {snip_txt}"
+        mail_key = _norm_subject_key(title_txt)
+        if len(mail_key) >= 12:
+            for skey, stid in ticket_subj_map.items():
+                if skey in mail_key or mail_key in skey:
+                    return stid, False
+        eff_site = (site_txt or "").strip().lower()
+        if not eff_site or eff_site == "unmapped / district":
+            eff_site = match_site(blob_txt, zone_cfg).strip().lower()
+        if eff_site and eff_site != "unmapped / district":
+            c_toks = _topic_tokens(blob_txt, site_name=eff_site)
+            if len(c_toks) >= 2:
+                best_hit = (0, 0.0, "")
+                for tmeta in ticket_topic_index:
+                    if tmeta["site"] != eff_site:
+                        continue
+                    shared = c_toks & tmeta["tokens"]
+                    if len(shared) < 2:
+                        continue
+                    union_n = len(c_toks | tmeta["tokens"]) or 1
+                    jacc = len(shared) / union_n
+                    room_hit = bool(tmeta["room"] and tmeta["room"] in c_toks)
+                    if room_hit or jacc >= 0.4 or len(shared) >= 3:
+                        cand = (len(shared), jacc, tmeta["tid"])
+                        if cand > best_hit:
+                            best_hit = cand
+                if best_hit[2]:
+                    return best_hit[2], False
+        return "", False
+
+    # Sort richer items (teams-adhoc, items with author/links) ahead of raw sidebar teams-unread snippets
+    raw_comms = sorted(
+        st.get("comms_tasks", []),
+        key=lambda c: (
+            1 if str(c.get("id") or "").startswith("teams-unread-") else 0,
+            0 if c.get("links") else 1,
+            0 if c.get("author") else 1,
+        ),
+    )
+
+    for c in raw_comms:
         cid = str(c.get("id"))
         src_kind = str(c.get("source") or "teams").lower()
         title_raw = str(c.get("title") or "")
         snip_raw = str(c.get("snippet") or "")
         url_raw = str(c.get("url") or "")
         site_raw = str(c.get("site") or "")
+        blob_all = f"{title_raw} {snip_raw}".strip()
+        tref = _norm_ticket_id(str(c.get("ticket_ref") or "").strip() or extract_ticket_ref(f"{blob_all} {url_raw}"))
+        is_distinct_non_ticket = bool(_DISTINCT_NON_TICKET_COMMS_RE.search(blob_all))
 
         if src_kind == "outlook" and dedupe_on:
-            tref = str(c.get("ticket_ref") or "").lstrip("#").lstrip("0") or extract_ticket_ref(f"{title_raw} {snip_raw} {url_raw}")
-            is_fs_mail = bool(c.get("is_ticket_email") or tref or FRESHSERVICE_MAIL_RE.search(f"{title_raw} {snip_raw}"))
-            matched_tid = ""
-            if tref and tref in ticket_id_set:
-                matched_tid = tref
-            elif is_fs_mail:
-                mail_key = _norm_subject_key(title_raw)
-                for skey, stid in ticket_subj_map.items():
-                    if skey in mail_key or (len(mail_key) >= 12 and mail_key in skey):
-                        matched_tid = stid
-                        break
-            if matched_tid:
+            is_fs_mail = bool(c.get("is_ticket_email") or tref or FRESHSERVICE_MAIL_RE.search(blob_all))
+            matched_tid, matched_closed = _match_existing_ticket(title_raw, snip_raw, url_raw, site_raw, tref)
+            if matched_tid and (is_fs_mail or not is_distinct_non_ticket):
                 outlook_deduped += 1
-                if REQUESTER_REPLY_RE.search(f"{title_raw} {snip_raw}"):
+                coordinator_deduped += 1
+                if not matched_closed and REQUESTER_REPLY_RE.search(blob_all):
                     replied_ticket_ids.add(matched_tid)
                 continue
             noisy, why_noise = _pd.is_outlook_noise(title_raw, snip_raw, site_raw, is_fs_mail, tref)
             if noisy:
                 if why_noise == "freshservice_ticket_mail":
                     outlook_deduped += 1
+                    coordinator_deduped += 1
                 else:
                     outlook_noise_filtered += 1
                 continue
@@ -1319,23 +1495,57 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             if not ok_team:
                 teams_filtered += 1
                 continue
+            if dedupe_on and not is_distinct_non_ticket:
+                matched_tid, matched_closed = _match_existing_ticket(title_raw, snip_raw, url_raw, site_raw, tref)
+                if matched_tid:
+                    coordinator_deduped += 1
+                    if not matched_closed and REQUESTER_REPLY_RE.search(blob_all):
+                        replied_ticket_ids.add(matched_tid)
+                    continue
+                if is_terminal_ticket_status(blob_all) or (tref and re.search(r"\b(?:closed|resolved|completed)\b", blob_all, re.I)):
+                    coordinator_deduped += 1
+                    continue
 
-        sig_key = (src_kind.split(":")[0], _norm_subject_key(title_raw)[:48])
+        if tref and not is_distinct_non_ticket:
+            if tref in seen_comms_trefs:
+                coordinator_deduped += 1
+                continue
+            seen_comms_trefs.add(tref)
+
+        norm_title = _norm_subject_key(title_raw)[:48]
+        sig_key = (src_kind.split(":")[0], norm_title)
         if sig_key[1] and sig_key in seen_comms_sig:
             teams_filtered += 1
+            coordinator_deduped += 1
             continue
         if sig_key[1]:
             seen_comms_sig.add(sig_key)
 
+        eff_c_site = (site_raw or match_site(blob_all, zone_cfg) or "").strip().lower()
+        c_toks = _topic_tokens(blob_all, site_name=eff_c_site)
+        if len(c_toks) >= 3:
+            is_dup_topic = False
+            for k_site, k_toks, _k_idx in kept_topic_sigs:
+                if eff_c_site == k_site or eff_c_site == "unmapped / district" or k_site == "unmapped / district":
+                    jacc = len(c_toks & k_toks) / (len(c_toks | k_toks) or 1)
+                    if jacc >= 0.72:
+                        is_dup_topic = True
+                        break
+            if is_dup_topic:
+                coordinator_deduped += 1
+                continue
+            kept_topic_sigs.append((eff_c_site, c_toks, len(comms)))
+
         comms.append({
             **c,
+            "ticket_ref": tref,
             "title_display": _clean(title_raw),
             "snippet_display": _clean(snip_raw),
             "checked": f"comms:{cid}" in checked,
         })
 
     for t in tickets:
-        tid_norm = str(t.get("id")).lstrip("#").lstrip("0") or str(t.get("id"))
+        tid_norm = _norm_ticket_id(t.get("id"))
         if tid_norm in replied_ticket_ids:
             t["outlook_reply_ping"] = True
             if "Outlook reply detected" not in t["impact_reasons"]:
@@ -1427,6 +1637,7 @@ def build_daily_plan(profile_dir: pathlib.Path, safe_screen: bool | None = None)
             "outlook_deduped": outlook_deduped,
             "outlook_noise_filtered": outlook_noise_filtered,
             "teams_filtered": teams_filtered,
+            "coordinator_deduped": coordinator_deduped,
             "chromebook_deprioritized": cb_deprio_cnt,
             "closed_tickets_pruned": closed_pruned_live,
             "local_override_present": local_override_path(profile_dir).exists(),

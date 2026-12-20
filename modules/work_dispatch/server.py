@@ -6,6 +6,7 @@ import json
 import mimetypes
 import urllib.parse
 import pathlib
+import re
 import secrets
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,6 +53,58 @@ def _compute_dispatch_code_sha() -> str:
 
 
 _LIVE_CODE_SHA = _compute_dispatch_code_sha()
+
+_PWA_DIR = pathlib.Path(__file__).resolve().parent / "pwa"
+_PWA_STATIC = {
+    "/pwa/manifest.json": ("manifest.json", "application/manifest+json; charset=utf-8"),
+    "/manifest.json": ("manifest.json", "application/manifest+json; charset=utf-8"),
+    "/pwa/icon-192.png": ("icon-192.png", "image/png"),
+    "/pwa/icon-512.png": ("icon-512.png", "image/png"),
+    "/pwa/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+}
+
+# Minimal network-first service worker: never serves stale API/HTML when online;
+# falls back to cache only if the network fails. Non-GET and /api/ are untouched.
+SW_JS = """// Dispatch minimal network-first service worker
+const CACHE = 'dispatch-shell-v1';
+self.addEventListener('install', (e) => { self.skipWaiting(); });
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  e.respondWith(
+    fetch(req).then((res) => {
+      if (res && res.ok && (req.mode === 'navigate' || url.pathname.startsWith('/pwa/'))) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    }).catch(() => caches.match(req).then((hit) => hit || Response.error()))
+  );
+});
+"""
+
+_PWA_HEAD_TAGS = (
+    '<link rel="manifest" href="/pwa/manifest.json" crossorigin="use-credentials">\n'
+    '<meta name="theme-color" content="#0f172a">\n'
+    '<link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">\n'
+    "<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){"
+    "navigator.serviceWorker.register('/sw.js', {scope: '/'}).catch(function(){});});}</script>\n"
+)
+
+
+def inject_pwa_head(html: str) -> str:
+    """Swap legacy manifest/theme-color tags for the PWA set and register the service worker."""
+    html = re.sub(r'<link rel="manifest"[^>]*>\s*', "", html)
+    html = re.sub(r'<meta name="theme-color"[^>]*>\s*', "", html)
+    if "</head>" in html:
+        return html.replace("</head>", _PWA_HEAD_TAGS + "</head>", 1)
+    return html
+
 
 MANIFEST_JSON = json.dumps(
     {
@@ -547,6 +600,7 @@ async function refreshPhaseA(dataOpt) {
     if (pEl) {
       pEl.innerHTML = [
         `<span class="pill">Outlook Ticket Emails Deduped: ${st.outlook_deduped || 0}</span>`,
+        `<span class="pill">Coordinator / Ticket Dupes Collapsed: ${st.coordinator_deduped || 0}</span>`,
         `<span class="pill">Teams Noise Filtered: ${st.teams_filtered || 0}</span>`,
         `<span class="pill">Chromebook Batch Deprioritized: ${st.chromebook_deprioritized || 0}</span>`
       ].join('');
@@ -637,9 +691,33 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self.end_headers()
                 self.wfile.write(raw)
                 return
+            if route in _PWA_STATIC:
+                fname, ctype = _PWA_STATIC[route]
+                try:
+                    raw = (_PWA_DIR / fname).read_bytes()
+                except OSError:
+                    self._send_json(404, {"ok": False, "error": "not found"})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if route == "/sw.js":
+                raw = SW_JS.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Service-Worker-Allowed", "/")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if route == "/":
                 raw_html = kbu.inject_unified_nav(pdu.inject_phase_d_dashboard(DASHBOARD_HTML), active="dispatch")
-                raw = fbw.inject_feedback_widget(raw_html).encode("utf-8")
+                raw = inject_pwa_head(fbw.inject_feedback_widget(raw_html)).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
@@ -647,7 +725,7 @@ def make_server(profile_dir: pathlib.Path, host: str = DEFAULT_HOST, port: int =
                 self.wfile.write(raw)
                 return
             if route in ("/insights", "/insights/", "/metrics", "/pd"):
-                raw = pcu.INSIGHTS_HTML.encode("utf-8")
+                raw = inject_pwa_head(pcu.INSIGHTS_HTML).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
